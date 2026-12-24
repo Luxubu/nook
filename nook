@@ -1,0 +1,16 @@
+#!/bin/bash
+# Starts Nook. "./nook install" also starts it at each login; "./nook uninstall" undoes that.
+# The first start also installs what it needs into .venv.
+set -e
+cd "$(dirname "$0")"
+if ! .venv/bin/python -c 'import starlette, uvicorn, yaml, pygments, markdown_it, nh3' 2>/dev/null; then
+  echo "Setting up Nook for the first time…"
+  rm -rf .venv
+  python3 -m venv .venv
+  .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt
+fi
+case "${1:-}" in
+  "") exec .venv/bin/python -m nookd ;;
+  install|uninstall) exec .venv/bin/python -m nookd.login "$1" ;;
+  *) echo "Use ./nook, ./nook install or ./nook uninstall"; exit 2 ;;
+esac

@@ -1,0 +1,10 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "nook",
+      "url": "http://localhost:4600",
+      "port": 4600
+    }
+  ]
+}

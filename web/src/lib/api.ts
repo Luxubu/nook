@@ -1,0 +1,137 @@
+// Everything that is asked of Nook's server.
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
+
+export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled' | 'skipped'
+export interface JobBrief { id: number; key: string; name: string; status: RunStatus; started: number | null; finished: number | null }
+export interface Run {
+  id: number; number: number; file: string; name: string; event: 'push' | 'manual' | 'schedule' | 'rerun'; branch: string; sha: string; message: string
+  status: RunStatus; error: string | null; created: number; started: number | null; finished: number | null; repo: string; jobs?: JobBrief[]
+}
+export interface Step { id: number; name: string; status: RunStatus; started: number | null; finished: number | null }
+export interface Job extends JobBrief { needs: string[]; where: string; port: number | null; steps: Step[] }
+export interface RunFull extends Run { jobs: Job[] }
+export type AppStatus = 'running' | 'deploying' | 'stopped' | 'crashed' | 'failed' | 'new'
+export interface AppBrief { id: number; name: string; type: 'docker' | 'static' | 'process'; port: number; status: AppStatus; desired: string; note: string | null; release_id: number | null; repo: string }
+export interface Release { id: number; run_id: number; number: number; sha: string; message: string; status: 'ready' | 'failed' | 'building' | 'removed'; error: string | null; created: number }
+export interface AppFull extends AppBrief { releases: Release[] }
+export interface Commit { sha: string; author: string; time: number; subject: string; body: string }
+export interface Branch { name: string; sha: string; time: number; subject: string }
+export interface Backup { url: string; auto: boolean; status: string; error: string | null; sha: string | null; saved: number | null; behind: boolean; target: string }
+export interface RepoBrief { id: number; name: string; description: string; status: 'ready' | 'importing' | 'failed'; run: Run | null; apps: AppBrief[]; commit?: Commit | null }
+export interface Repo {
+  name: string; description: string; status: 'ready' | 'importing' | 'failed'; error: string | null; clone_url: string; allow_mac: boolean; allow_buttons: boolean
+  branches: Branch[]; tags: Branch[]; default_branch: string; empty: boolean; commits: number; apps: AppBrief[]; run: Run | null; backup: Backup | null
+}
+export interface TreeItem { name: string; type: 'tree' | 'blob' | 'commit'; size: number | null; change?: { sha: string; time: number; subject: string } }
+export interface Tree { items: TreeItem[]; sha: string; commit: Commit; readme: { name: string; html: string | null; text: string | null } | null }
+export interface FileData { path: string; sha: string; size: number; kind: 'text' | 'image' | 'binary' | 'large'; commit: Commit | null; lines?: string[]; text?: string; editable?: boolean; html?: string; image?: boolean }
+export type DiffLine = [string, number | null, number | null, string]
+export interface DiffFile { path: string; old: string | null; status: string; adds: number; dels: number; lines: DiffLine[]; binary: boolean; cut: boolean }
+export interface Pipeline { file: string; name: string; error: string | null; warnings: string[]; on: { push?: { branches: string[] }; schedule?: string[] }; jobs: string[]; mac: boolean }
+export interface Starter { id: string; title: string; text: string; yaml: string; match: boolean }
+export type WatchState = 'up' | 'down' | 'updating' | 'stopped' | 'unknown'
+export interface Watched {
+  key: string; kind: 'nook' | 'docker' | 'site'; name: string; original: string; state: WatchState; note: string | null; since: number | null; link: string | null
+  alert: boolean; hidden: boolean; mem: number | null; cpu: number | null; ms?: number | null; repo?: string; url?: string; ports?: number[]
+  parts?: { name: string; container: string; state: WatchState }[]
+  busy: string | null; result: { ok: boolean; text: string; at: number; output: boolean } | null; ask?: string[] | null
+  buttons: { repo: string; sha: string; name: string; confirm: string | null }[]; locked: { repo: string; names: string[]; own: boolean }[]
+}
+export interface Watch { items: Watched[]; docker: boolean | null; disk: { free_gb: number; used_pct: number; low: boolean } | null; alerts: boolean; ready: boolean; events: { id: number; at: number; name: string; state: 'up' | 'down' | 'stopped'; note: string | null }[] }
+export interface Overview { repos: RepoBrief[]; runs: Run[]; apps: AppBrief[] }
+export interface Paged { more: boolean; page: number }
+export interface OwnButtons { apps: Record<string, { start: string | null; stop: string | null; buttons: { name: string; run: string; confirm: string | null }[] }>; error: string | null }
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status = 0) { super(message) }
+  get offline() { return this.status === 0 }
+}
+
+export async function api<T = unknown>(method: string, path: string, data?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch('/api' + path, {
+      method,
+      headers: { 'X-Nook': '1', ...(data ? { 'Content-Type': 'application/json' } : {}) },
+      body: data ? JSON.stringify(data) : undefined,
+    })
+  } catch {
+    throw new ApiError("Nook isn't running. Start it again with ./nook install, and this page will reconnect.")
+  }
+  const out = await res.json().catch(() => ({}))
+  if (!res.ok) throw new ApiError(out.error || "That didn't work. Try again.", res.status)
+  return out as T
+}
+export const get = <T>(path: string) => api<T>('GET', path)
+export const enc = encodeURIComponent
+export const says = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+export function qs(o: Record<string, string | number | null | undefined | false>) {
+  const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '' && v !== false).map(([k, v]) => [k, String(v)])).toString()
+  return s ? '?' + s : ''
+}
+
+// What a commit holds never changes, so it is asked for once and then shown at once every time.
+const lasts = (sha: string) => (/^[0-9a-f]{40}$/.test(sha) ? Infinity : 2000)
+// While the next version of the same page loads, keep showing the last one.
+const same = (...at: number[]) => <T,>(old: T | undefined, query?: { queryKey: readonly unknown[] }) => (key: readonly unknown[]) =>
+  query && at.every((i) => query.queryKey[i] === key[i]) ? old : undefined
+
+const base = (repo: string) => `/repos/${enc(repo)}`
+export const q = {
+  overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => get<Overview>('/overview') }),
+  status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number }>('/status') }),
+  repo: (repo: string) => queryOptions({ queryKey: ['repo', repo], queryFn: () => get<Repo>(base(repo)) }),
+  tree: (repo: string, sha: string, path: string) => {
+    const queryKey = ['tree', repo, sha, path] as const
+    return queryOptions({ queryKey, queryFn: () => get<Tree>(`${base(repo)}/tree${qs({ ref: sha, path })}`), staleTime: lasts(sha), placeholderData: (old: Tree | undefined, p) => same(1, 3)(old, p)(queryKey) })
+  },
+  file: (repo: string, sha: string, path: string) => {
+    const queryKey = ['file', repo, sha, path] as const
+    return queryOptions({ queryKey, queryFn: () => get<FileData>(`${base(repo)}/file${qs({ ref: sha, path })}`), staleTime: lasts(sha), placeholderData: (old: FileData | undefined, p) => same(1, 3)(old, p)(queryKey) })
+  },
+  commits: (repo: string, sha: string, path: string, page: string) => {
+    const queryKey = ['commits', repo, sha, path, page] as const
+    return queryOptions({
+      queryKey, queryFn: () => get<Paged & { commits: (Commit & { run: { id: number; status: RunStatus } | null })[] }>(`${base(repo)}/commits${qs({ ref: sha, path, page })}`),
+      placeholderData: (old, p) => same(1, 3, 4)(old, p)(queryKey),
+    })
+  },
+  commit: (repo: string, sha: string) => queryOptions({ queryKey: ['commit', repo, sha], queryFn: () => get<Commit & { files: DiffFile[]; runs: Run[] }>(`${base(repo)}/commit/${enc(sha)}`) }),
+  pipelines: (repo: string) => queryOptions({ queryKey: ['pipelines', repo], queryFn: () => get<{ items: Pipeline[]; branch: string; suggestions: Starter[] }>(`${base(repo)}/pipelines`) }),
+  secrets: (repo: string) => queryOptions({ queryKey: ['secrets', repo], queryFn: () => get<{ items: { name: string; updated: number }[] }>(`${base(repo)}/secrets`) }),
+  backup: (repo: string) => queryOptions({ queryKey: ['backup', repo], queryFn: () => get<{ backup: Backup | null }>(`${base(repo)}/backup`) }),
+  buttons: (repo: string) => queryOptions({ queryKey: ['buttons', repo], queryFn: () => get<OwnButtons>(`${base(repo)}/buttons`) }),
+  runs: (repo: string, page: string) => queryOptions({ queryKey: ['runs', repo, page], queryFn: () => get<Paged & { runs: Run[] }>(`/runs${qs({ repo, page })}`) }),
+  run: (id: string) => queryOptions({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/runs/${enc(id)}`) }),
+  apps: (repo: string) => queryOptions({ queryKey: ['apps', repo], queryFn: () => get<{ apps: AppFull[] }>(`/apps${qs({ repo })}`) }),
+  watch: () => queryOptions({ queryKey: ['watch'], queryFn: () => get<Watch>('/watch') }),
+}
+
+/** The commit a branch or tag points at now. Anything else (a commit id) is passed on as it is. */
+export function shaOf(r: Repo, ref: string | null | undefined) {
+  const hit = ref ? [...r.tags, ...r.branches].find((b) => b.name === ref) : r.branches.find((b) => b.name === r.default_branch)
+  return hit?.sha ?? (ref || 'HEAD')
+}
+
+/** Fetch what a page needs before it is opened: called when the pointer or keyboard reaches its link. */
+export async function ahead(client: QueryClient, href: string) {
+  const url = new URL(href, location.href), at = url.searchParams, part = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
+  const now = (o: { queryKey: readonly unknown[] }) => client.prefetchQuery({ staleTime: 3000, ...o } as Parameters<QueryClient['prefetchQuery']>[0])
+  if (part[0] === 'runs') return now(q.runs('', at.get('page') ?? ''))
+  if (part[0] === 'run' && part[1]) return now(q.run(part[1]))
+  if (part[0] === 'apps') return Promise.all([now(q.watch()), now(q.apps(''))])
+  if (part[0] !== 'r' || !part[1]) return
+  const repo = part[1]
+  await now(q.repo(repo))
+  const r = client.getQueryData(q.repo(repo).queryKey)
+  if (!r || r.status !== 'ready' || r.empty) return
+  const sha = shaOf(r, at.get('ref')), path = at.get('path') ?? ''
+  if (!part[2]) return now(q.tree(repo, sha, path))
+  if (part[2] === 'file') return now(q.file(repo, sha, path))
+  if (part[2] === 'commits') return now(q.commits(repo, sha, path, at.get('page') ?? ''))
+  if (part[2] === 'commit' && part[3]) return now(q.commit(repo, part[3]))
+  if (part[2] === 'pipelines') return Promise.all([now(q.pipelines(repo)), now(q.runs(repo, at.get('page') ?? ''))])
+  if (part[2] === 'apps') return now(q.apps(repo))
+  if (part[2] === 'settings') return Promise.all([now(q.secrets(repo)), now(q.backup(repo)), now(q.buttons(repo))])
+}

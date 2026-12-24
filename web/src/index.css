@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --surface: 255 255 255; --surface-subtle: 248 250 252; --surface-muted: 241 245 249;
+    --ink: 15 23 42; --ink-secondary: 71 85 105; --ink-muted: 95 107 126;
+    --border: 226 232 240; --border-strong: 203 213 225; --link: 79 70 229;
+    --ok: 21 128 61; --ok-soft: 220 252 231; --bad: 185 28 28; --bad-soft: 254 226 226;
+    --warn: 146 64 14; --warn-soft: 254 243 199; --run: 67 56 202; --run-soft: 224 231 255;
+    --syn-key: #7c3aed; --syn-str: #15803d; --syn-num: #b45309; --syn-fn: #1d4ed8; --syn-com: #5f6b7e;
+  }
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+    --surface: 17 25 43; --surface-subtle: 11 17 32; --surface-muted: 27 37 60;
+    --ink: 232 238 248; --ink-secondary: 176 188 208; --ink-muted: 145 159 184;
+    --border: 35 47 73; --border-strong: 62 78 112; --link: 165 180 252;
+    --ok: 110 231 160; --ok-soft: 18 56 44; --bad: 252 165 165; --bad-soft: 69 26 36;
+    --warn: 252 211 120; --warn-soft: 62 46 22; --run: 180 192 255; --run-soft: 41 47 100;
+    --syn-key: #c4b5fd; --syn-str: #86efac; --syn-num: #fcd34d; --syn-fn: #93c5fd; --syn-com: #919fb8;
+  }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; scrollbar-gutter: stable; }
+  body { @apply bg-surface-subtle text-ink font-sans text-sm; }
+  h1, h2, h3 { text-wrap: balance; overflow-wrap: anywhere; }
+  :focus-visible { @apply outline-none ring-2 ring-brand-400 ring-offset-1 ring-offset-surface; }
+  dialog::backdrop { background: rgb(2 6 23 / .45); backdrop-filter: blur(3px); }
+}
+
+@layer components {
+  .link { @apply rounded text-link hover:underline underline-offset-2; }
+  .quiet { @apply rounded hover:text-link hover:underline underline-offset-2; }
+
+  /* code: one block of text beside one block of numbers, however long the file is */
+  .code { @apply overflow-x-auto font-mono text-[12.5px] leading-[1.6]; tab-size: 4; }
+  .term { @apply overflow-auto bg-slate-950 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap; overflow-wrap: anywhere; min-height: 2.5rem; }
+
+  /* a README */
+  .md { @apply max-w-[80ch] px-6 py-6 text-[15px] leading-7 text-ink; overflow-wrap: anywhere; }
+  .md > * + * { @apply mt-4; }
+  .md h1 { @apply text-2xl font-bold tracking-tight; } .md h2 { @apply mt-8 border-b pb-2 text-lg font-semibold; } .md h3 { @apply mt-6 text-base font-semibold; }
+  .md a { @apply text-link underline underline-offset-2; } .md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; } .md li + li { @apply mt-1; }
+  .md pre { @apply overflow-x-auto rounded-lg border bg-surface-subtle p-4 text-[13px] leading-6; } .md code { @apply font-mono; } .md :not(pre) > code { @apply rounded bg-surface-muted px-1.5 py-0.5 text-[13px]; }
+  .md img { @apply inline max-w-full; height: auto; } .md table { @apply block overflow-x-auto text-sm; } .md th, .md td { @apply border px-3 py-1.5 text-left; } .md th { @apply bg-surface-subtle font-semibold; }
+  .md blockquote { @apply border-l-4 border-border-strong pl-4 text-ink-secondary; } .md hr { @apply my-6 border-t; }
+}
+
+/* colours in run output. Outside the layers above, which drop class names made up while running */
+.t-k { color: #94a3b8 } .t-r { color: #fca5a5 } .t-g { color: #86efac } .t-y { color: #fcd34d } .t-b { color: #a5b4fc } .t-m { color: #d8b4fe } .t-c { color: #67e8f9 } .t-bold { font-weight: 600 }
+
+/* colours in code, by the names the server gives them */
+.y-k, .y-kd, .y-kn, .y-kr, .y-kt, .y-kc, .y-ow, .y-nt { color: var(--syn-key) }
+.y-s, .y-s1, .y-s2, .y-sb, .y-sd, .y-se, .y-si, .y-sx, .y-sr1, .y-ss, .y-sa, .y-l-Scalar-Plain { color: var(--syn-str) }
+.y-m, .y-mi, .y-mf, .y-mh, .y-no, .y-il { color: var(--syn-num) }
+.y-nf, .y-nc, .y-na, .y-nb, .y-nd, .y-fm { color: var(--syn-fn) }
+.y-c, .y-c1, .y-cm, .y-ch, .y-cp, .y-cs { color: var(--syn-com); font-style: italic }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

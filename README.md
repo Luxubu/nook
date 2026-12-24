@@ -1,0 +1,144 @@
+# Nook
+
+A small, private place for your git repos on this Mac. It runs your tests and deploys your apps when you push.
+
+## Start
+
+```bash
+./nook
+```
+
+Open http://localhost:4600. The first start installs a few Python packages into `.venv`. Press Ctrl-C to stop.
+
+You need Python 3.11 or newer and git. Docker Desktop is needed for Docker jobs and Docker apps.
+
+To start Nook at every login, and again if it ever stops:
+
+```bash
+./nook install
+```
+
+`./nook uninstall` undoes that. Run `./nook install` again after changing Nook's code or moving its folder. Its log is `~/.nook/nook.log`.
+
+Pipelines, schedules and static or process apps only run while Nook is running. Commits pushed straight to a repo folder while it's closed are picked up at the next start. Docker apps keep running without it.
+
+Press ⌘K anywhere in Nook to jump to a repo, run or app.
+
+## Pipelines
+
+Put files in `.nook/workflows/`. The syntax is a small part of GitHub Actions, plus a `deploy:` block. Anything unsupported gives a clear error.
+
+```yaml
+name: Test and deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 3 * * *"      # 3:00 every day, in this Mac's time
+  workflow_dispatch:          # optional: every pipeline has a Run button
+
+jobs:
+  test:
+    runs-on: docker           # or mac, once "Allow Mac jobs" is on for the repo
+    container: node:22-slim
+    env:
+      API_TOKEN: ${{ secrets.API_TOKEN }}
+    steps:
+      - run: npm ci
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: nook.branch == 'main'
+    deploy:
+      type: docker
+      port: 3000              # where you open it: http://localhost:3000
+      container-port: 8000    # what the app listens on inside the container
+      health: /health         # must answer below 400, or the old version comes back
+      volumes: ["data:/app/data"]
+```
+
+| Deploy type | What it does | Own settings |
+| --- | --- | --- |
+| `docker` | Builds your Dockerfile and runs it | `container-port`, `dockerfile`, `context`, `volumes` |
+| `static` | Serves a folder of web pages | `folder` |
+| `process` | Runs a command on the Mac with `$PORT` set (needs Mac jobs) | `run` |
+
+All types take `name`, `port`, `health`, `health-timeout` (seconds, default 60) and `env`. A job can have `steps:` and `deploy:` together, for example to build a site and publish the result. An app is offline for a moment while versions switch.
+
+**Jobs:** `name`, `runs-on`, `container`, `needs`, `if`, `env`, `timeout-minutes`, `steps`, `deploy`.
+**Steps:** `name`, `run`, `env`, `working-directory`, `if`, `continue-on-error`, `shell` (sh or bash).
+**Values:** `secrets.NAME`, `env.NAME`, `nook.sha`, `nook.branch`, `nook.repo`, `nook.run`, `nook.event`.
+**Not supported:** marketplace actions, matrix builds, service containers, caches and artifacts between jobs.
+
+## Watching your apps
+
+The **Apps** page shows everything that runs: apps Nook deployed, other Docker apps on this Mac (found by themselves, grouped by Compose project), and web addresses you add.
+
+- Nook looks every 15 seconds, and at web addresses once a minute. A Mac notification comes after two bad looks in a row, and again when the app is back.
+- An app is down if it crashed, keeps restarting, fails its health check, doesn't answer, or answers with a server error. One you stopped yourself is only shown as not running.
+- Watching never changes anything, and database ports are never contacted.
+- Nook warns when less than 20 GB of disk space is free, and again under 10 GB.
+- **Edit** gives an app another name, and a link to its own control page if it has one.
+- Nook can't tell you that this Mac itself is asleep, off or offline.
+
+### Start, stop and restart
+
+Docker apps have these buttons in their details. Containers start in the order they depend on each other. **Start** brings back only what was on when the app last ran, so a part you had turned off stays off. Stopping keeps the data, and doesn't cause a notification.
+
+### An app's own buttons
+
+Put them in `.nook/apps.yml` on the repo's default branch:
+
+```yaml
+apps:
+  verity-demo:                 # a Compose project, a container, or this repo's app in Nook
+    start: ./demo.sh start     # optional, both or neither: used instead of Nook's own
+    stop: ./demo.sh stop
+    buttons:
+      - name: Reset demo
+        confirm: All changes since the last reset are lost.   # optional: asks first
+        run: ./demo.sh reset
+```
+
+Commands run on this Mac in a fresh copy of the repo, for at most 15 minutes, and only when you click. If one fails, its last line is shown. They are off until you turn on **Allow app buttons** in the repo's Settings.
+
+## GitHub backup
+
+In a repo's **Settings → GitHub backup**, enter the address of a repo that already exists on GitHub. Nook then copies the default branch there after every push.
+
+- It is one way, and never by force. If GitHub has commits that Nook doesn't, Nook leaves them alone and tells you.
+- It uses this Mac's own GitHub sign-in (`gh auth setup-git` or the keychain), so no token is stored in Nook.
+- It asks first if the GitHub repo is public.
+- If GitHub can't be reached, it tries again every 15 minutes, and when Nook starts.
+- Other branches, tags, secrets, runs and app data are not included.
+
+## Your data
+
+Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets and apps. Back up that folder to back up Nook.
+
+| Setting | Default |
+| --- | --- |
+| `NOOK_DATA` | `~/.nook` |
+| `NOOK_PORT` | `4600` |
+| `NOOK_PARALLEL` (jobs at once) | `3` |
+| `NOOK_CHECK` (seconds between looks at your apps) | `15` |
+
+## Safety
+
+- There is no login. Nook only listens on this Mac, and blocks requests from other websites. Any program or user account on this Mac can still reach it.
+- Containers can read from Nook but not change it. Treat this as protection against accidents, not against determined hostile code.
+- Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
+- Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).
+
+## Changing Nook itself
+
+The server is Python, in `nookd/`. The interface is React, in `web/`, with verity-light's fonts, icons and colours. It's already built, so you only need this after changing something in `web/`. It builds inside Docker, so Node isn't needed on your Mac:
+
+```bash
+web/build.sh
+```
+
+Then reload the page. After changing the server, run `./nook install` again.
+
+`.venv/bin/python tests/run.py` tests the server. `tests/ui/run.sh` tests every screen in the engines of Chrome, Safari and Firefox, in a container with its own empty Nook.

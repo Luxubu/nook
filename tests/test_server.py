@@ -1,0 +1,406 @@
+"""End-to-end: a real server, real git, real Docker. Uses its own data folder and ports."""
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PORT = int(os.environ.get("NOOK_TEST_PORT", "4700"))
+APP, APP2, APP3 = PORT + 1, PORT + 2, PORT + 3
+URL = f"http://localhost:{PORT}"
+HAS_DOCKER = shutil.which("docker") and subprocess.run(["docker", "info"], capture_output=True).returncode == 0
+
+
+def quiet(tmp):
+    """Look often, and write notifications to a file instead of showing them."""
+    return {"NOOK_CHECK": "1", "NOOK_NOTIFY": str(tmp / "notes"), "NOOK_TEST": str(PORT)}
+
+
+def http(method, url, data=None, headers=None):
+    body = json.dumps(data).encode() if data is not None else None
+    req = urllib.request.Request(url, body, {"X-Nook": "1", **(headers or {})}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+
+def api(method, path, data=None, ok=True):
+    code, text = http(method, f"{URL}/api{path}", data)
+    if ok:
+        assert code == 200, (method, path, code, text)
+    return json.loads(text) if ok else (code, text)
+
+
+def wait(fn, secs=90, what=""):
+    end = time.time() + secs
+    while time.time() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.2)
+    raise AssertionError(f"timed out waiting {what}")
+
+
+class Harness(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="nook test ")).resolve()  # the space is on purpose
+        cls.launch()
+
+    @classmethod
+    def launch(cls):
+        cls.err = open(cls.tmp / "server.log", "a")
+        cls.p = subprocess.Popen([sys.executable, "-m", "nookd"], cwd=ROOT, stdout=cls.err, stderr=cls.err,
+                                 env={**os.environ, "NOOK_DATA": str(cls.tmp / "data"), "NOOK_PORT": str(PORT), **quiet(cls.tmp)})
+
+        def up():
+            try:
+                return http("GET", URL + "/api/status")[0] == 200
+            except OSError:
+                return False
+        wait(up, 20, "for the server")
+
+    @classmethod
+    def tearDownClass(cls):
+        for r in api("GET", "/overview")["repos"]:
+            api("DELETE", f"/repos/{r['name']}")
+        if HAS_DOCKER:
+            subprocess.run(["docker", "volume", "rm", "-f", f"{cls.prefix()}-1-data"], capture_output=True)
+        cls.p.send_signal(signal.SIGTERM)
+        cls.p.wait(20)
+        cls.err.close()
+        log = (cls.tmp / "server.log").read_text()
+        shutil.rmtree(cls.tmp)
+        assert "Traceback" not in log, log
+
+    # --- helpers ---
+    @classmethod
+    def prefix(cls):
+        return "nook-" + hashlib.sha1(str(cls.tmp / "data").encode()).hexdigest()[:6]
+
+    def git(self, *args, cwd=None, ok=True):
+        p = subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                           cwd=cwd, capture_output=True, text=True)
+        if ok:
+            self.assertEqual(p.returncode, 0, p.stderr)
+        return p
+
+    def make(self, name, files, branch="main", mac=True):
+        api("POST", "/repos", {"name": name})
+        if mac:
+            api("PATCH", f"/repos/{name}", {"allow_mac": True})
+        d = self.tmp / "clones" / name
+        d.mkdir(parents=True)
+        self.git("init", "-q", "-b", branch, cwd=d)
+        self.git("remote", "add", "origin", f"{URL}/{name}.git", cwd=d)
+        self.push(d, files, branch)
+        return d
+
+    def push(self, d, files, branch="main", msg="change"):
+        for f, text in files.items():
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_text(text)
+        self.git("add", "-A", cwd=d)
+        self.git("commit", "-qm", msg, cwd=d)
+        self.git("push", "-q", "origin", branch, cwd=d)
+
+    def finished(self, repo, number, secs=180):
+        def look():
+            r = [x for x in api("GET", f"/runs?repo={repo}")["runs"] if x["number"] == number]
+            return r and r[0]["status"] not in ("queued", "running") and r[0]
+        return api("GET", f"/runs/{wait(look, secs, f'for {repo} #{number}')['id']}")
+
+    def logs(self, run):
+        return "\n".join(api("GET", f"/steps/{s['id']}/log")["text"] for j in run["jobs"] for s in j["steps"])
+
+    def page(self, port, path="/"):
+        try:
+            return http("GET", f"http://localhost:{port}{path}")
+        except OSError:
+            return 0, ""
+
+
+class Server(Harness):
+    def test_git_and_browsing(self):
+        d = self.make("code", {"src/a b.py": "x = '<b>'\n", "README.md": "# Hi\n", "é.txt": "ü\n"}, branch="master", mac=False)
+        info = wait(lambda: (i := api("GET", "/repos/code")) and i["default_branch"] == "master" and i, 10)
+        self.assertEqual(info["commits"], 1)
+        self.assertIn("<h1>Hi</h1>", api("GET", "/repos/code/tree")["readme"]["html"])
+        self.assertIn("é.txt", [i["name"] for i in api("GET", "/repos/code/tree")["items"]])
+        f = api("GET", "/repos/code/file?path=src/a%20b.py")
+        self.assertIn("&lt;b&gt;", f["lines"][0])
+        # Large push (git switches to chunked upload above 1 MB)
+        (d / "big.bin").write_bytes(os.urandom(5_000_000))
+        self.push(d, {}, "master")
+        self.git("clone", "-q", f"{URL}/code.git", str(self.tmp / "clones/again"))
+        self.assertEqual((self.tmp / "clones/again/big.bin").stat().st_size, 5_000_000)
+        # Edit in the browser, then a stale edit
+        sha = api("GET", "/repos/code/tree")["sha"]
+        edit = {"path": "src/a b.py", "content": "x = 2\n", "branch": "master", "expect": sha}
+        new = api("POST", "/repos/code/files", edit)["sha"]
+        self.assertEqual(api("POST", "/repos/code/files", {**edit, "content": "x = 3\n"}, ok=False)[0], 400)
+        diff = api("GET", f"/repos/code/commit/{new}")["files"][0]
+        self.assertEqual((diff["adds"], diff["dels"]), (1, 1))
+        self.assertEqual(api("POST", "/repos/code/files", {"path": "../x", "content": "", "branch": "master"}, ok=False)[0], 400)
+        self.assertEqual(api("POST", "/repos/code/files", {"path": ".git/config", "content": "", "branch": "master"}, ok=False)[0], 400)
+
+    def test_import(self):
+        src = self.tmp / "source"
+        src.mkdir()
+        self.git("init", "-q", "-b", "trunk", cwd=src)
+        (src / "f").write_text("1")
+        self.git("add", "-A", cwd=src)
+        self.git("commit", "-qm", "one", cwd=src)
+        api("POST", "/repos", {"name": "imported", "start": "import", "url": str(src)})
+        info = wait(lambda: (i := api("GET", "/repos/imported"))["status"] == "ready" and i, 20)
+        self.assertEqual(info["default_branch"], "trunk")
+        api("POST", "/repos", {"name": "nope", "start": "import", "url": f"{URL}/missing.git"})
+        self.assertTrue(wait(lambda: (i := api("GET", "/repos/nope"))["status"] == "failed" and i["error"], 20))
+
+    def test_backup(self):
+        far = self.tmp / "far copy.git"
+        self.git("init", "-q", "--bare", "-b", "main", str(far))
+        there = lambda: self.git("rev-parse", "-q", "--verify", "main", cwd=far, ok=False).stdout.strip()
+        state = lambda: api("GET", "/repos/safe/backup")["backup"]
+        d = self.make("safe", {"a": "1"}, mac=False)
+        here = lambda: self.git("rev-parse", "HEAD", cwd=d).stdout.strip()
+        self.assertIsNone(state())
+        # Addresses that must be refused
+        for bad in ("http://github.com/a/b.git", "https://me:pw@github.com/a/b.git", "ext::sh -c id", "--upload-pack=x", str(self.tmp / "data/repos/safe.git"), ""):
+            self.assertEqual(api("PUT", "/repos/safe/backup", {"url": bad}, ok=False)[0], 400, bad)
+        self.assertEqual(api("POST", "/repos/safe/backup", {}, ok=False)[0], 409)
+        # Turning it on copies what is there, then every push follows
+        api("PUT", "/repos/safe/backup", {"url": str(far)})
+        wait(lambda: there() == here(), 20, "for the first backup")
+        self.push(d, {"a": "2"})
+        wait(lambda: there() == here() and state()["status"] == "ok" and not state()["behind"], 20, "for the next backup")
+        # Edits in the browser too, but not other branches
+        new = api("POST", "/repos/safe/files", {"path": "b", "content": "x", "branch": "main", "new": True})["sha"]
+        wait(lambda: there() == new, 20, "for the browser edit")
+        self.git("pull", "-q", "origin", "main", cwd=d)
+        self.git("push", "-q", "origin", "main:other", cwd=d)
+        time.sleep(1.5)
+        self.assertEqual(self.git("branch", "--format=%(refname:short)", cwd=far).stdout.split(), ["main"])
+        # Off: nothing is sent until asked
+        api("PATCH", "/repos/safe/backup", {"auto": False})
+        self.push(d, {"a": "3"})
+        wait(lambda: state()["behind"], 10)
+        time.sleep(1.5)
+        self.assertEqual(there(), new)
+        api("POST", "/repos/safe/backup", {})
+        wait(lambda: there() == here(), 20, "for Back up now")
+        api("PATCH", "/repos/safe/backup", {"auto": True})
+        # Someone else's commits there are never overwritten
+        other = self.tmp / "other"
+        self.git("clone", "-q", str(far), str(other))
+        (other / "z").write_text("z")
+        self.git("add", "-A", cwd=other)
+        self.git("commit", "-qm", "theirs", cwd=other)
+        self.git("push", "-q", "origin", "main", cwd=other)
+        theirs = there()
+        self.push(d, {"a": "4"})
+        wait(lambda: state()["status"] == "failed", 20, "for the refusal")
+        self.assertIn("aren't in Nook", state()["error"])
+        self.assertEqual(there(), theirs)
+        self.assertEqual(api("GET", "/repos/safe")["backup"]["status"], "failed")
+        # Merged: works again
+        self.git("pull", "-q", "--no-rebase", "--no-edit", str(other), "main", cwd=d)
+        self.git("push", "-q", "origin", "main", cwd=d)
+        wait(lambda: there() == here() and state()["status"] == "ok", 20, "for the merge")
+        # The place is gone, and a push made while Nook was closed is caught up
+        far.rename(self.tmp / "away")
+        self.push(d, {"a": "5"})
+        wait(lambda: state()["status"] == "failed", 20, "for the missing folder")
+        (self.tmp / "away").rename(far)
+        self.p.send_signal(signal.SIGTERM)
+        self.p.wait(20)
+        type(self).err.close()
+        type(self).launch()
+        wait(lambda: there() == here(), 20, "for the catch-up")
+        # Stopping leaves the copy alone
+        api("DELETE", "/repos/safe/backup")
+        self.assertIsNone(state())
+        self.assertEqual(there(), here())
+
+    def test_steps_secrets_and_conditions(self):
+        wf = """
+on: push
+env: {TOP: top}
+jobs:
+  one:
+    runs-on: mac
+    env: {TOKEN: "${{ secrets.TOKEN }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "token=$TOKEN inline=${{ secrets.TOKEN }} top=$TOP branch=$NOOK_BRANCH"
+      - {run: "exit 3", continue-on-error: true}
+      - run: "false | true"
+      - run: echo never
+      - {run: echo cleanup, if: always()}
+  two: {needs: one, runs-on: mac, steps: [{run: echo no}]}
+  three: {needs: one, if: always(), runs-on: mac, steps: [{run: echo yes-three}]}
+"""
+        self.make("steps", {"a": "1"})
+        api("PUT", "/repos/steps/secrets", {"name": "TOKEN", "value": "s3cr3t-value"})
+        self.push(self.tmp / "clones/steps", {".nook/workflows/w.yml": wf})
+        run = self.finished("steps", 1)
+        jobs = {j["key"]: j for j in run["jobs"]}
+        self.assertEqual([s["status"] for s in jobs["one"]["steps"]],
+                         ["success", "success", "success", "failed", "failed", "skipped", "success"], self.logs(run))
+        self.assertEqual((run["status"], jobs["two"]["status"], jobs["three"]["status"]), ("failed", "skipped", "success"))
+        text = self.logs(run)
+        self.assertIn("token=*** inline=*** top=top branch=main", text)
+        self.assertNotIn("s3cr3t", text)
+        self.assertNotIn("s3cr3t", json.dumps(api("GET", "/repos/steps/secrets")))
+
+    def test_mac_jobs_are_off_by_default(self):
+        self.make("guarded", {".nook/workflows/w.yml": f"on: push\njobs:\n  a: {{runs-on: mac, steps: [{{run: touch '{self.tmp}/ran'}}]}}\n"}, mac=False)
+        run = self.finished("guarded", 1)
+        self.assertEqual(run["status"], "failed")
+        self.assertIn("Allow Mac jobs", self.logs(run))
+        self.assertFalse((self.tmp / "ran").exists())
+
+    def test_broken_file_is_reported(self):
+        self.make("broken", {".nook/workflows/w.yml": "on: push\njobs: {}\n"})
+        self.assertIn("at least one job", self.finished("broken", 1)["error"])
+
+    def test_cancel(self):
+        self.make("slow", {".nook/workflows/w.yml": "on: push\njobs:\n  a: {runs-on: mac, steps: [{run: 'sleep 61.7 & sleep 61.7'}, {run: echo x}]}\n"})
+        rid = wait(lambda: (r := api("GET", "/runs?repo=slow")["runs"]) and r[0]["status"] == "running" and r[0]["id"], 20)
+        time.sleep(1)
+        api("POST", f"/runs/{rid}/cancel")
+        run = self.finished("slow", 1, 15)
+        self.assertEqual(run["status"], "cancelled")
+        self.assertEqual(subprocess.run(["pgrep", "-f", "sleep 61.7"], capture_output=True).stdout, b"")
+
+    def test_static_deploy_rollback_and_restart(self):
+        wf = f"on: push\njobs:\n  d:\n    deploy: {{type: static, port: {APP}, health: /ok.html, health-timeout: 3}}\n"
+        d = self.make("site", {".nook/workflows/w.yml": wf, "index.html": "v1", "ok.html": "ok"})
+        os.symlink("/etc/hosts", d / "leak.txt")
+        self.assertEqual(self.finished("site", 1)["status"], "success")
+        self.assertEqual(self.page(APP)[1], "v1")
+        self.push(d, {"index.html": "v2"})
+        self.assertEqual(self.finished("site", 2)["status"], "success")
+        self.assertEqual(self.page(APP)[1], "v2")
+        self.assertEqual(self.page(APP, "/leak.txt")[0], 404)
+        self.assertEqual(self.page(APP, "/.git/config")[0], 404)
+        # A version that fails its health check: the old one comes back
+        (d / "ok.html").unlink()
+        self.push(d, {"index.html": "v3"})
+        run = self.finished("site", 3)
+        self.assertEqual(run["status"], "failed", self.logs(run))
+        self.assertEqual(self.page(APP)[1], "v2")
+        app = api("GET", "/apps?repo=site")["apps"][0]
+        self.assertEqual(app["status"], "running")
+        self.assertIn("run #2 is still running", app["note"])
+        # Roll back to v1
+        old = [r for r in app["releases"] if r["number"] == 1][0]["id"]
+        api("POST", f"/apps/{app['id']}/rollback", {"release": old})
+        wait(lambda: self.page(APP)[1] == "v1", 15, "for the rollback")
+        # Stop, start
+        api("POST", f"/apps/{app['id']}/stop")
+        self.assertEqual(self.page(APP)[0], 0)
+        api("POST", f"/apps/{app['id']}/start")
+        wait(lambda: self.page(APP)[1] == "v1", 15, "for start")
+        # Force-quit Nook: the app must come back cleanly on its port
+        self.p.kill()
+        self.p.wait()
+        self.err.close()
+        type(self).launch()
+        wait(lambda: self.page(APP)[1] == "v1" and api("GET", "/apps?repo=site")["apps"][0]["status"] == "running", 20, "after a crash")
+        # Port already owned by another app
+        self.make("clash", {".nook/workflows/w.yml": wf, "index.html": "x", "ok.html": "ok"})
+        self.assertIn("already belongs", self.logs(self.finished("clash", 1)))
+
+    def test_process_deploy_restarts_after_crash(self):
+        app = "import os,http.server as h\nclass H(h.BaseHTTPRequestHandler):\n  def do_GET(s):\n    if s.path=='/die': os._exit(1)\n    s.send_response(200); s.end_headers(); s.wfile.write(os.environ['MSG'].encode())\nh.HTTPServer(('127.0.0.1',int(os.environ['PORT'])),H).serve_forever()\n"
+        self.make("proc", {"app.py": app, ".nook/workflows/w.yml": f"on: push\njobs:\n  d:\n    deploy: {{type: process, port: {APP2}, run: exec python3 app.py, env: {{MSG: hello}}}}\n"})
+        run = self.finished("proc", 1)
+        self.assertEqual(run["status"], "success", self.logs(run))
+        self.assertEqual(self.page(APP2)[1], "hello")
+        self.page(APP2, "/die")
+        wait(lambda: self.page(APP2)[1] == "hello", 20, "for the restart")
+
+    def test_push_while_closed_and_schedules(self):
+        wf = "on: {push: , schedule: [{cron: '30 4 * * *'}]}\njobs:\n  a: {runs-on: mac, steps: [{run: echo hi}]}\n"
+        d = self.make("late", {".nook/workflows/w.yml": wf})
+        self.finished("late", 1)
+        self.p.send_signal(signal.SIGTERM)
+        self.p.wait(20)
+        self.err.close()
+        self.git("remote", "set-url", "origin", str(self.tmp / "data/repos/late.git"), cwd=d)
+        self.push(d, {"b": "2"}, msg="while closed")
+        # With the server closed, ask the scheduler about two different minutes
+        code = ("import time; from nookd import config, db, runner; db.init();"
+                "at = lambda s: time.mktime(time.strptime('2026-12-23 ' + s, '%Y-%m-%d %H:%M'));"
+                "runner.run_schedules(at('04:31')); runner.run_schedules(at('04:30')); time.sleep(3)")
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True,
+                       env={**os.environ, "NOOK_DATA": str(self.tmp / "data"), "NOOK_PORT": str(PORT), **quiet(self.tmp)})
+        type(self).launch()
+        self.assertEqual(self.finished("late", 3)["message"], "while closed")
+        runs = [(r["number"], r["event"], r["status"]) for r in api("GET", "/runs?repo=late")["runs"]]
+        self.assertEqual(runs, [(3, "push", "success"), (2, "schedule", "success"), (1, "push", "success")])
+
+    def test_other_websites_are_blocked(self):
+        for h in ({"Origin": "http://evil.example"}, {"Origin": "http://localhost:3000"}, {"Sec-Fetch-Site": "same-site"},
+                  {"Host": "evil.example"}, {"X-Nook": "0"}):
+            self.assertEqual(http("POST", URL + "/api/repos", {"name": "evil"}, h)[0], 403, h)
+        self.assertEqual(http("GET", URL + "/api/overview", headers={"Host": f"evil.example:{PORT}"})[0], 403)
+
+    @unittest.skipUnless(HAS_DOCKER, "Docker isn't running")
+    def test_docker_job_and_deploy(self):
+        port = APP3
+        wf = f"""
+on: push
+jobs:
+  test:
+    container: python:3.13-alpine
+    env: {{PATH_LIKE: "a b", TOKEN: "x y\\nz"}}
+    steps:
+      - run: test "$PATH_LIKE" = "a b" && test -f Dockerfile && echo made > made.txt && echo "[$TOKEN]"
+      - run: cat made.txt; ls -a /nook
+      - name: attack
+        run: |
+          python - <<'P'
+          import urllib.request as u
+          def t(name, path, data, headers):
+              try: print(name, u.urlopen(u.Request("http://host.docker.internal:{PORT}"+path, data, headers)).status)
+              except u.HTTPError as e: print(name, e.code)
+          H = {{"Host": "localhost:{PORT}", "X-Nook": "1"}}
+          t("api", "/api/repos/dock/run", b'{{"file":"w.yml","branch":"main"}}', H)
+          t("push", "/dock.git/info/refs?service=git-receive-pack", None, H)
+          t("pack", "/dock.git/git-receive-pack", b"0000", H)
+          t("read", "/api/status", None, H)
+          t("logs", "/api/watch/log?key=a&container=b", None, H)
+          P
+  ship:
+    needs: test
+    deploy: {{type: docker, port: {port}, container-port: 80, volumes: ["data:/data"], env: {{MSG: "one two"}}}}
+"""
+        df = "FROM python:3.13-alpine\nCMD echo \"$MSG\" > index.html && exec python -m http.server 80\n"
+        d = self.make("dock", {".nook/workflows/w.yml": wf, "Dockerfile": df}, mac=False)
+        run = self.finished("dock", 1, 300)
+        text = self.logs(run)
+        self.assertEqual(run["status"], "success", text)
+        for want in ("made", "[x y", "api 403", "push 403", "pack 403", "read 200", "logs 403"):
+            self.assertIn(want, text)
+        self.assertEqual(self.page(port)[1], "one two\n")
+        self.push(d, {"Dockerfile": df.replace("exec python -m http.server 80", "echo boom && exit 1")})
+        run = self.finished("dock", 2, 120)
+        self.assertEqual(run["status"], "failed")
+        self.assertIn("boom", self.logs(run))
+        self.assertEqual(self.page(port)[1], "one two\n")
+        left = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=nook.job={self.prefix()}"], capture_output=True, text=True).stdout
+        self.assertEqual(left, "")

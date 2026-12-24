@@ -1,0 +1,734 @@
+"""The web server: pages, JSON API and git over HTTP."""
+import asyncio
+import contextlib
+import json
+import mimetypes
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+from urllib.parse import urlsplit
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.routing import Route
+
+from . import backup, code, config, control, db, deploy, gitops, monitor, render, runner, templates, workflow
+
+HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
+ORIGINS = {f"http://{h}" for h in HOSTS}
+CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; "
+       "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+class ApiError(Exception):
+    def __init__(self, msg, status=400):
+        super().__init__(msg)
+        self.status = status
+
+
+# ---------- protection against other websites and containers ----------
+
+def from_docker(port):
+    """True if this connection was opened by Docker Desktop, meaning by a container."""
+    try:
+        out = subprocess.run(["/usr/sbin/lsof", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:ESTABLISHED", "-Fc"],
+                             capture_output=True, timeout=5).stdout.decode()
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return any(line.startswith(("ccom.docke", "cvpnkit")) for line in out.splitlines())
+
+
+class Guard:
+    """Nook has no login because only this Mac can reach it. These checks stop web pages open in
+    your browser, and code running in containers, from using that to control it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        h = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
+        problem = None
+        if h.get("host") not in HOSTS:
+            problem = f"Open Nook at http://localhost:{config.PORT}."
+        elif h.get("origin") and h["origin"] not in ORIGINS:
+            problem = "Requests from other websites are blocked."
+        elif scope["method"] not in ("GET", "HEAD"):
+            if h.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+                problem = "Requests from other websites are blocked."
+            elif scope["path"].startswith("/api/") and h.get("x-nook") != "1":
+                problem = "This request is missing the X-Nook header."
+        # Containers may read (git clone works) but not change anything.
+        if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log)", scope["path"])):
+            if await run_in_threadpool(from_docker, scope["client"][1]):
+                problem = "Containers can't do that in Nook."
+        if problem:
+            return await PlainTextResponse(problem + "\n", 403)(scope, receive, send)
+
+        async def send2(msg):
+            if msg["type"] == "http.response.start":
+                have = {k.lower() for k, _ in msg["headers"]}
+                for k, v in ((b"content-security-policy", CSP.encode()), (b"x-content-type-options", b"nosniff"),
+                             (b"referrer-policy", b"no-referrer"), (b"cross-origin-resource-policy", b"same-origin")):
+                    if k not in have:
+                        msg["headers"].append((k, v))
+            await send(msg)
+        await self.app(scope, receive, send2)
+
+
+# ---------- helpers ----------
+
+ROUTES = []
+
+
+def api(path, *methods):
+    def wrap(fn):
+        async def handler(request):
+            data = {}
+            if request.method in ("POST", "PUT", "PATCH"):
+                body = await request.body()
+                try:
+                    data = json.loads(body) if body else {}
+                except ValueError:
+                    data = None
+                if not isinstance(data, dict):
+                    return JSONResponse({"error": "That request isn't valid."}, 400)
+            args = {**request.path_params, "query": dict(request.query_params), "data": data}
+            try:
+                out = await run_in_threadpool(lambda: fn(**{k: v for k, v in args.items() if k in fn.__code__.co_varnames[:fn.__code__.co_argcount]}))
+            except ApiError as e:
+                return JSONResponse({"error": str(e)}, e.status)
+            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError) as e:
+                return JSONResponse({"error": str(e)}, 400)
+            return out if isinstance(out, Response) else JSONResponse(out if out is not None else {"ok": True})
+        ROUTES.append(Route("/api" + path, handler, methods=list(methods) or ["GET"], name=fn.__name__))
+        return fn
+    return wrap
+
+
+def get_repo(name, ready=True):
+    repo = db.one("SELECT * FROM repos WHERE name=?", name)
+    if not repo:
+        raise ApiError(f"There is no repo called “{name}”.", 404)
+    if ready and repo["status"] != "ready":
+        raise ApiError("This repo is still being imported." if repo["status"] == "importing" else "The import didn't work.", 409)
+    return repo
+
+
+def get_row(table, id_, what):
+    row = db.one(f"SELECT * FROM {table} WHERE id=?", id_)
+    if not row:
+        raise ApiError(f"That {what} no longer exists.", 404)
+    return row
+
+
+RUN = "SELECT u.id,u.number,u.file,u.name,u.event,u.branch,u.sha,u.message,u.status,u.error,u.created,u.started,u.finished,r.name repo FROM runs u JOIN repos r ON r.id=u.repo_id"
+APP = ("SELECT a.id,a.name,a.type,a.port,a.status,a.desired,a.note,a.updated,a.release_id,r.name repo,"
+       "l.number,l.sha,l.message,l.branch,l.created released,l.run_id FROM apps a JOIN repos r ON r.id=a.repo_id LEFT JOIN releases l ON l.id=a.release_id")
+
+
+def with_jobs(runs):
+    for r in runs:
+        r["jobs"] = db.q("SELECT id,key,name,status,started,finished FROM jobs WHERE run_id=? ORDER BY id", r["id"])
+    return runs
+
+
+def text_field(data, key, what, limit=200, required=True):
+    v = data.get(key, "")
+    if not isinstance(v, str) or (required and not v.strip()):
+        raise ApiError(f"Enter {what}.")
+    if len(v) > limit:
+        raise ApiError(f"That is too long for {what}.")
+    return v.strip()
+
+
+# ---------- overview and repos ----------
+
+@api("/overview")
+def overview():
+    repos = db.q("SELECT id,name,description,status,error,updated FROM repos ORDER BY updated DESC")
+    for r in repos:
+        r["run"] = next(iter(with_jobs(db.q(RUN + " WHERE u.repo_id=? ORDER BY u.id DESC LIMIT 1", r["id"]))), None)
+        r["apps"] = db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", r["id"])
+        if r["status"] == "ready":
+            sha = gitops.try_resolve(r["name"], "HEAD")
+            r["commit"] = gitops.log(r["name"], sha, count=1)[0] if sha else None
+    return {"repos": repos, "runs": db.q(RUN + " ORDER BY u.id DESC LIMIT 8"), "apps": db.q(APP + " ORDER BY a.name")}
+
+
+_docker = {"at": 0, "ok": True}
+
+
+@api("/status")
+def status():
+    if time.time() - _docker["at"] > 10:
+        _docker.update(at=time.time(), ok=deploy.docker("version", "-f", "{{.Server.Version}}", timeout=8)[0] == 0)
+    return {"docker": _docker["ok"], "free_gb": round(shutil.disk_usage(config.DATA).free / 1e9), "down": monitor.down(), "data": str(config.DATA)}
+
+
+@api("/repos", "POST")
+def create_repo(data):
+    name = text_field(data, "name", "a name", 64)
+    if not gitops.valid_name(name):
+        raise ApiError("Names can use letters, numbers, dots, dashes and underscores, and must start with a letter or number.")
+    start = data.get("start", "empty")
+    url = gitops.check_import_url(data.get("url")) if start == "import" else None
+    if gitops.path(name).exists() or db.one("SELECT id FROM repos WHERE name=?", name):
+        raise ApiError(f"You already have a repo called “{name}”.", 409)
+    now = time.time()
+    rid = db.ex("INSERT INTO repos(name,description,status,created,updated) VALUES(?,?,?,?,?)", name,
+                text_field(data, "description", "a description", 300, False), "importing" if url else "ready", now, now)
+    repo = db.one("SELECT * FROM repos WHERE id=?", rid)
+    try:
+        if url:
+            threading.Thread(target=_import, args=(rid, name, url), daemon=True).start()
+        else:
+            gitops.create(name)
+            if start == "example":
+                files = {k: v.encode() for k, v in templates.example(name, deploy.free_port()).items()}
+                old, new = gitops.write_files(name, "main", files, "Add the example site")
+                runner.pushed(repo, "main", old, new)
+    except Exception:
+        db.ex("DELETE FROM repos WHERE id=?", rid)
+        shutil.rmtree(gitops.path(name), ignore_errors=True)
+        raise
+    return {"name": name}
+
+
+def _import(rid, name, url):
+    try:
+        gitops.import_from(name, url)
+        db.update("repos", rid, status="ready", error=None, updated=time.time())
+    except Exception as e:
+        db.update("repos", rid, status="failed", error=str(e))
+
+
+@api("/repos/{name}")
+def repo_info(name):
+    repo = get_repo(name, ready=False)
+    out = {k: repo[k] for k in ("name", "description", "status", "error", "created")}
+    out["allow_mac"] = bool(repo["allow_mac"])
+    out["allow_buttons"] = bool(repo["allow_buttons"])
+    out["clone_url"] = f"http://localhost:{config.PORT}/{repo['name']}.git"
+    if repo["status"] == "ready":
+        refs = gitops.branches(repo["name"])
+        branch = gitops.head(repo["name"])  # read once: a push may change it at any moment
+        sha = gitops.try_resolve(repo["name"], f"refs/heads/{branch}")
+        out.update(refs, backup=backup.info(repo), default_branch=branch, empty=not refs["branches"],
+                   commits=gitops.count_commits(repo["name"], sha) if sha else 0,
+                   apps=db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", repo["id"]),
+                   run=next(iter(with_jobs(db.q(RUN + " WHERE u.repo_id=? ORDER BY u.id DESC LIMIT 1", repo["id"]))), None))
+    return out
+
+
+@api("/repos/{name}", "PATCH")
+def edit_repo(name, data):
+    repo = get_repo(name)
+    if "description" in data:
+        db.update("repos", repo["id"], description=text_field(data, "description", "a description", 300, False))
+    if "allow_mac" in data:
+        db.update("repos", repo["id"], allow_mac=int(data["allow_mac"] is True))
+    if "allow_buttons" in data:
+        db.update("repos", repo["id"], allow_buttons=int(data["allow_buttons"] is True))
+        control.offers(True)
+    if "default_branch" in data:
+        gitops.set_head(repo["name"], text_field(data, "default_branch", "a branch"))
+        backup.changed()
+
+
+@api("/repos/{name}", "DELETE")
+def delete_repo(name):
+    repo = get_repo(name, ready=False)
+    if repo["status"] == "importing":
+        raise ApiError("Wait for the import to finish first.", 409)
+    runs = db.q("SELECT id FROM runs WHERE repo_id=?", repo["id"])
+    for r in runs:
+        runner.cancel(r["id"])
+    end = time.time() + 20
+    while any(r["id"] in runner._active for r in runs):
+        if time.time() > end:
+            raise ApiError("A pipeline is still stopping. Try again in a moment.", 409)
+        time.sleep(0.1)
+    for a in db.q("SELECT id FROM apps WHERE repo_id=?", repo["id"]):
+        deploy.delete_app(a["id"])
+    gitops.to_trash(repo["name"])
+    db.ex("DELETE FROM repos WHERE id=?", repo["id"])
+    for r in runs:
+        shutil.rmtree(config.LOGS / str(r["id"]), ignore_errors=True)
+
+
+@api("/repos/{name}/branch", "DELETE")
+def delete_branch(name, query):
+    gitops.delete_branch(get_repo(name)["name"], query.get("name", ""))
+
+
+# ---------- code ----------
+
+def ready_json(data):
+    return Response(data, media_type="application/json")
+
+
+@api("/repos/{name}/tree")
+def tree(name, query):
+    repo = get_repo(name)["name"]
+    return ready_json(code.tree(repo, gitops.resolve(repo, query.get("ref") or "HEAD"), query.get("path", "")))
+
+
+@api("/repos/{name}/file")
+def file(name, query):
+    repo = get_repo(name)["name"]
+    return ready_json(code.file(repo, gitops.resolve(repo, query.get("ref") or "HEAD"), query.get("path", "")))
+
+
+@api("/repos/{name}/raw")
+def raw(name, query):
+    repo, path = get_repo(name)["name"], query.get("path", "")
+    data = gitops.blob(repo, query.get("ref") or "HEAD", path)
+    ext = os.path.splitext(path)[1].lower()
+    kind = code.IMAGES.get(ext) or ("text/plain; charset=utf-8" if b"\0" not in data[:8000] else "application/octet-stream")
+    return Response(data, media_type=kind, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
+
+
+@api("/repos/{name}/commits")
+def commits(name, query):
+    repo = get_repo(name)["name"]
+    page = max(1, int(query["page"])) if query.get("page", "").isdigit() else 1
+    rows = gitops.log(repo, query.get("ref") or "HEAD", query.get("path"), (page - 1) * 30, 31)
+    marks = {r["sha"]: r for r in db.q("SELECT sha,status,id FROM runs WHERE repo_id=(SELECT id FROM repos WHERE name=?) ORDER BY id", repo)}
+    for r in rows:
+        m = marks.get(r["sha"])
+        r["run"] = {"id": m["id"], "status": m["status"]} if m else None
+    return {"commits": rows[:30], "more": len(rows) > 30, "page": page}
+
+
+@api("/repos/{name}/commit/{sha}")
+def commit(name, sha):
+    repo = get_repo(name)
+    sha = gitops.resolve(repo["name"], sha)
+    return ready_json(code.commit(repo["name"], sha, db.q(RUN + " WHERE u.repo_id=? AND u.sha=? ORDER BY u.id DESC LIMIT 5", repo["id"], sha)))
+
+
+@api("/repos/{name}/files", "POST")
+def save_file(name, data):
+    repo = get_repo(name)
+    path = text_field(data, "path", "a file name", 500)
+    content = data.get("content")
+    if content is not None and not isinstance(content, str):
+        raise ApiError("That request isn't valid.")
+    branch = text_field(data, "branch", "a branch")
+    old_path = data.get("old_path")
+    if data.get("new") and gitops.try_resolve(repo["name"], f"refs/heads/{branch}"):
+        folder, _, leaf = gitops.clean_path(path).rpartition("/")
+        try:
+            exists = any(i["name"] == leaf for i in gitops.tree(repo["name"], f"refs/heads/{branch}", folder))
+        except gitops.GitError:
+            exists = False
+        if exists:
+            raise ApiError(f"There is already a file called “{path}”.", 409)
+    changes = {}
+    if isinstance(old_path, str) and old_path and old_path != path:
+        changes[old_path] = None
+    changes[path] = None if content is None else content.encode()
+    verb = "Delete" if content is None else "Add" if data.get("new") else "Update"
+    msg = text_field(data, "message", "a message", 2000, False) or f"{verb} {path}"
+    old, new = gitops.write_files(repo["name"], branch, changes, msg, data.get("expect"))
+    return {"sha": new, "runs": runner.pushed(repo, branch, old, new)}
+
+
+# ---------- pipelines and runs ----------
+
+@api("/repos/{name}/pipelines")
+def pipelines(name):
+    repo = get_repo(name)
+    sha = gitops.try_resolve(repo["name"], "HEAD")
+    branch = gitops.head(repo["name"])
+    items = []
+    for f, wf, err, _ in runner.workflows(repo, sha) if sha else []:
+        items.append({"file": f, "name": wf["name"] if wf else f, "error": err, "warnings": wf["warnings"] if wf else [],
+                      "on": wf["on"] if wf else {}, "jobs": [j["name"] for j in wf["jobs"].values()] if wf else [],
+                      "mac": bool(wf) and any(j["runner"] == "mac" or (j["deploy"] or {}).get("type") == "process" for j in wf["jobs"].values())})
+    return {"items": items, "branch": branch, "suggestions": templates.suggest(repo["name"], sha, branch, deploy.free_port())}
+
+
+@api("/validate", "POST")
+def validate(data):
+    try:
+        wf = workflow.parse(str(data.get("text", "")))
+        return {"ok": True, "warnings": wf["warnings"], "jobs": [{"key": k, "name": j["name"], "needs": j["needs"]} for k, j in wf["jobs"].items()]}
+    except workflow.WorkflowError as e:
+        return {"ok": False, "error": str(e)}
+
+
+@api("/repos/{name}/run", "POST")
+def run_now(name, data):
+    repo = get_repo(name)
+    return {"id": runner.start_manual(repo, text_field(data, "file", "a pipeline"), text_field(data, "branch", "a branch"))}
+
+
+@api("/runs")
+def runs(query):
+    where, args = "", []
+    if query.get("repo"):
+        where, args = " WHERE u.repo_id=?", [get_repo(query["repo"])["id"]]
+    page = max(1, int(query["page"])) if query.get("page", "").isdigit() else 1
+    rows = with_jobs(db.q(RUN + where + " ORDER BY u.id DESC LIMIT 26 OFFSET ?", *args, (page - 1) * 25))
+    return {"runs": rows[:25], "more": len(rows) > 25, "page": page}
+
+
+@api("/runs/{id:int}")
+def run_info(id):
+    run = db.one(RUN + " WHERE u.id=?", id)
+    if not run:
+        raise ApiError("That run no longer exists.", 404)
+    run["jobs"] = db.q("SELECT id,key,name,needs,spec,status,started,finished FROM jobs WHERE run_id=? ORDER BY id", id)
+    for j in run["jobs"]:
+        spec = json.loads(j.pop("spec"))
+        j["needs"] = json.loads(j["needs"])
+        j["where"] = "This Mac" if spec["runner"] == "mac" else spec["container"] or ""
+        j["port"] = spec["deploy"]["port"] if spec["deploy"] else None
+        j["steps"] = db.q("SELECT id,name,status,started,finished FROM steps WHERE job_id=? ORDER BY idx", j["id"])
+    return run
+
+
+@api("/runs/{id:int}/cancel", "POST")
+def cancel_run(id):
+    get_row("runs", id, "run")
+    runner.cancel(id)
+
+
+@api("/runs/{id:int}/rerun", "POST")
+def rerun(id):
+    run = get_row("runs", id, "run")
+    return {"id": runner.start_manual(db.one("SELECT * FROM repos WHERE id=?", run["repo_id"]), run["file"], run["branch"], run["sha"], "rerun")}
+
+
+@api("/steps/{id:int}/log")
+def step_log(id, query):
+    step = db.one("SELECT s.id,s.status,j.run_id FROM steps s JOIN jobs j ON j.id=s.job_id WHERE s.id=?", id)
+    if not step:
+        raise ApiError("That step no longer exists.", 404)
+    offset = int(query["offset"]) if query.get("offset", "").isdigit() else 0
+    done = step["status"] in runner.DONE
+    try:
+        with open(runner.step_log(step["run_id"], id), "rb") as f:
+            f.seek(offset)
+            data = f.read(512 * 1024)
+    except OSError:
+        data = b""
+    full = len(data) == 512 * 1024
+    if full or not done:  # don't split a character between two reads
+        for back in range(1, min(4, len(data) + 1)):
+            if data[-back] >= 0xC0:
+                need = 2 if data[-back] < 0xE0 else 3 if data[-back] < 0xF0 else 4
+                if need > back:
+                    data = data[:-back]
+                break
+            if data[-back] < 0x80:
+                break
+    return {"text": data.decode("utf-8", "replace"), "offset": offset + len(data), "done": done and not full}
+
+
+@api("/steps/{id:int}/log.txt")
+def step_log_file(id):
+    step = db.one("SELECT j.run_id FROM steps s JOIN jobs j ON j.id=s.job_id WHERE s.id=?", id)
+    if not step or not runner.step_log(step["run_id"], id).is_file():
+        raise ApiError("There is no log for that step.", 404)
+    return FileResponse(runner.step_log(step["run_id"], id), media_type="text/plain; charset=utf-8")
+
+
+# ---------- secrets ----------
+
+@api("/repos/{name}/secrets")
+def secrets(name):
+    return {"items": db.q("SELECT name,updated FROM secrets WHERE repo_id=? ORDER BY name", get_repo(name)["id"])}
+
+
+@api("/repos/{name}/secrets", "PUT")
+def put_secret(name, data):
+    key = text_field(data, "name", "a name", 100)
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+        raise ApiError("Secret names can use letters, numbers and underscores, and can't start with a number.")
+    value = data.get("value")
+    if not isinstance(value, str) or not value or len(value) > 64_000:
+        raise ApiError("Enter a value.")
+    db.ex("INSERT INTO secrets VALUES(?,?,?,?) ON CONFLICT(repo_id,name) DO UPDATE SET value=excluded.value, updated=excluded.updated",
+          get_repo(name)["id"], key, value, time.time())
+
+
+@api("/repos/{name}/secrets/{key}", "DELETE")
+def delete_secret(name, key):
+    db.ex("DELETE FROM secrets WHERE repo_id=? AND name=?", get_repo(name)["id"], key)
+
+
+# ---------- backup ----------
+
+@api("/repos/{name}/backup")
+def get_backup(name):
+    return {"backup": backup.info(get_repo(name))}
+
+
+@api("/repos/{name}/backup", "PUT")
+def put_backup(name, data):
+    repo = get_repo(name)
+    url = backup.check_url(text_field(data, "url", "an address", 500))
+    if data.get("public_ok") is not True and backup.is_public(url):
+        raise ApiError("Anyone can see the repo at that address.", 409)
+    db.ex("INSERT INTO backups(repo_id,url) VALUES(?,?) ON CONFLICT(repo_id) DO UPDATE SET url=excluded.url, sha=NULL, branch=NULL, saved=NULL", repo["id"], url)
+    backup.ask(repo["id"])
+
+
+@api("/repos/{name}/backup", "PATCH")
+def edit_backup(name, data):
+    db.ex("UPDATE backups SET auto=? WHERE repo_id=?", int(data.get("auto") is True), get_repo(name)["id"])
+    backup.changed()
+
+
+@api("/repos/{name}/backup", "POST")
+def backup_now(name):
+    repo = get_repo(name)
+    if not db.one("SELECT repo_id FROM backups WHERE repo_id=?", repo["id"]):
+        raise ApiError("Backup isn't set up for this repo.", 409)
+    backup.ask(repo["id"])
+
+
+@api("/repos/{name}/backup", "DELETE")
+def delete_backup(name):
+    db.ex("DELETE FROM backups WHERE repo_id=?", get_repo(name)["id"])
+
+
+# ---------- apps ----------
+
+@api("/apps")
+def apps(query):
+    if query.get("repo"):
+        rows = db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", get_repo(query["repo"])["id"])
+    else:
+        rows = db.q(APP + " ORDER BY r.name, a.name")
+    for a in rows:
+        a["releases"] = db.q("SELECT id,run_id,number,sha,message,status,error,created FROM releases WHERE app_id=? ORDER BY id DESC LIMIT 10", a["id"])
+    return {"apps": rows}
+
+
+@api("/apps/{id:int}/{action}", "POST")
+def app_action(id, action, data):
+    app = get_row("apps", id, "app")
+    if action == "stop":
+        return deploy.stop_app(id)
+    if app["status"] == "deploying":
+        raise ApiError("This app is already being updated. Try again in a moment.", 409)
+    if action == "start":
+        rid = app["release_id"]
+    elif action == "rollback":
+        rid = data.get("release")
+        if not db.one("SELECT id FROM releases WHERE id=? AND app_id=? AND status='ready'", rid, id):
+            raise ApiError("That version is no longer available.", 404)
+    else:
+        raise ApiError("Unknown action.", 404)
+    if not rid:
+        raise ApiError("This app has no working version yet. Run its pipeline first.", 409)
+    deploy.switch(id, rid)
+
+
+@api("/apps/{id:int}/log")
+def app_logs(id):
+    return {"text": deploy.read_log(get_row("apps", id, "app"))}
+
+
+@api("/apps/{id:int}", "DELETE")
+def remove_app(id):
+    get_row("apps", id, "app")
+    deploy.delete_app(id)
+
+
+# ---------- watching ----------
+
+def web_address(data, key, required=True):
+    url = text_field(data, key, "a web address", 500, required)
+    if not url:
+        return None
+    if "://" not in url:
+        url = "https://" + url
+    try:
+        u = urlsplit(url)
+        ok = u.scheme in ("http", "https") and u.hostname and not u.username and not u.password and (u.port or 1) and not re.search(r"\s", url)
+    except ValueError:
+        ok = False
+    if not ok:
+        raise ApiError("Enter a web address such as https://example.com, without a user name or password.")
+    return url
+
+
+@api("/watch")
+def watch():
+    return monitor.overview()
+
+
+@api("/watch", "PATCH")
+def edit_watch(data):
+    key = text_field(data, "key", "an app", 300)
+    if not db.one("SELECT key FROM watch WHERE key=?", key):
+        raise ApiError("That app is no longer there.", 404)
+    for f in ("alert", "hidden"):
+        if f in data:
+            db.ex(f"UPDATE watch SET {f}=? WHERE key=?", int(data[f] is True), key)
+    if "title" in data:
+        db.ex("UPDATE watch SET title=? WHERE key=?", text_field(data, "title", "a name", 80, False) or None, key)
+    if "link" in data:
+        db.ex("UPDATE watch SET link=? WHERE key=?", web_address(data, "link", False), key)
+
+
+@api("/watch/alerts", "PUT")
+def set_alerts(data):
+    monitor.set_setting("alerts", data.get("on") is True)
+
+
+@api("/watch/test", "POST")
+def test_alert():
+    if not monitor.notify("Nook", "Notifications work. You'll hear from Nook when an app goes down."):
+        raise ApiError("macOS didn't accept the notification.")
+
+
+@api("/watch/log")
+def watch_log(query):
+    text = monitor.log(query.get("key", ""), query.get("container", ""))
+    if text is None:
+        raise ApiError("That container is no longer there.", 404)
+    return {"text": text}
+
+
+@api("/watch/do", "POST")
+def watch_do(data):
+    key, action = text_field(data, "key", "an app", 300), data.get("action")
+    if action in ("start", "stop", "restart"):
+        return control.act(key, action)
+    control.press(key, text_field(data, "repo", "a repo"), text_field(data, "sha", "a commit"), text_field(data, "button", "a button"))
+
+
+@api("/watch/output")
+def watch_output(query):
+    return {"text": control.output(query.get("key", "")) or ""}
+
+
+@api("/repos/{name}/buttons")
+def repo_buttons(name):
+    _, apps, error = control.read(get_repo(name))
+    return {"apps": apps, "error": error}
+
+
+@api("/watch/sites", "POST")
+def add_site(data):
+    url = web_address(data, "url")
+    if urlsplit(url).netloc in HOSTS:
+        raise ApiError("That is Nook itself. If you can read this, it's running.")
+    if db.one("SELECT id FROM sites WHERE url=?", url):
+        raise ApiError("Nook already watches that address.", 409)
+    db.ex("INSERT INTO sites(name,url,created) VALUES(?,?,?)", text_field(data, "name", "a name", 80, False) or urlsplit(url).netloc, url, time.time())
+    monitor.check_soon()
+
+
+@api("/watch/sites/{id:int}", "DELETE")
+def delete_site(id):
+    db.ex("DELETE FROM sites WHERE id=?", id)
+    db.ex("DELETE FROM watch WHERE key=?", f"site:{id}")
+    monitor.check_soon()
+
+
+# ---------- git over HTTP ----------
+
+async def git_http(request):
+    name, rest = request.path_params["repo"], request.path_params["rest"]
+    repo = db.one("SELECT name FROM repos WHERE name=? AND status='ready'", name)
+    if not repo or rest not in ("info/refs", "git-upload-pack", "git-receive-pack"):
+        return PlainTextResponse(f"There is no repo called “{name}” here. Create it at http://localhost:{config.PORT}/new first.\n", 404)
+    h = request.headers
+    env = gitops.env(GIT_PROJECT_ROOT=str(config.REPOS), GIT_HTTP_EXPORT_ALL="1", PATH_INFO=f"/{repo['name']}.git/{rest}",
+                     REQUEST_METHOD=request.method, QUERY_STRING=request.url.query, CONTENT_TYPE=h.get("content-type", ""),
+                     REMOTE_USER="nook", REMOTE_ADDR="127.0.0.1", GIT_HTTP_MAX_REQUEST_BUFFER="100M")
+    if "content-length" in h:
+        env["CONTENT_LENGTH"] = h["content-length"]
+    if "content-encoding" in h:
+        env["HTTP_CONTENT_ENCODING"] = h["content-encoding"]
+    if "git-protocol" in h:
+        env["GIT_PROTOCOL"] = h["git-protocol"]
+    p = await asyncio.create_subprocess_exec(config.GIT, "http-backend", stdin=asyncio.subprocess.PIPE,
+                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL, env=env)
+    try:
+        if request.method == "POST":
+            async for chunk in request.stream():
+                p.stdin.write(chunk)
+                await p.stdin.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    except BaseException:
+        p.kill()
+        raise
+    p.stdin.close()
+    code, headers = 200, {}
+    while line := (await p.stdout.readline()).decode("latin-1").strip():
+        k, v = line.split(":", 1)
+        if k.lower() == "status":
+            code = int(v.split()[0])
+        else:
+            headers[k] = v.strip()
+
+    async def body():
+        try:
+            while chunk := await p.stdout.read(65536):
+                yield chunk
+            await p.wait()
+        finally:
+            if p.returncode is None:
+                p.kill()
+            runner.wake.set()
+    return StreamingResponse(body(), code, headers)
+
+
+# ---------- pages ----------
+
+FOREVER = "public, max-age=31536000, immutable"  # these file names change whenever their contents do
+
+async def page(request):
+    rel = request.path_params.get("path", "")
+    if rel.startswith("static/"):
+        f = (config.STATIC / rel[7:]).resolve()
+        if config.STATIC in f.parents and f.is_file():
+            return FileResponse(f, media_type=mimetypes.guess_type(f.name)[0], headers={"Cache-Control": FOREVER if rel.startswith("static/assets/") else "no-cache"})
+        return PlainTextResponse("Not found\n", 404)
+    if rel.startswith("api/"):
+        return JSONResponse({"error": "Not found"}, 404)
+    return FileResponse(config.STATIC / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    config.ensure_dirs()
+    db.init()
+    await run_in_threadpool(runner.start)
+    await run_in_threadpool(backup.start)
+    monitor.start()
+    for r in db.q("SELECT name FROM repos WHERE status='ready'"):
+        code.warm(r["name"])
+    threading.Thread(target=deploy.start, daemon=True).start()
+    print(f"Nook is ready: http://localhost:{config.PORT}", file=sys.stderr)
+    yield
+    backup.shutdown()
+    monitor.shutdown()
+    control.shutdown()
+    await run_in_threadpool(runner.shutdown)
+    await run_in_threadpool(deploy.shutdown)
+
+
+def build():
+    routes = ROUTES + [Route("/{repo}.git/{rest:path}", git_http, methods=["GET", "POST"]), Route("/{path:path}", page)]
+    return Guard(Starlette(routes=routes, lifespan=lifespan))
+
+
+app = build()
