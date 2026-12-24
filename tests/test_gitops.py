@@ -21,6 +21,8 @@ def tearDownModule():
 
 class Fresh(unittest.TestCase):
     def setUp(self):
+        if config.DATA == Path("~/.nook").expanduser().resolve():
+            self.fail("These tests delete repos, so they must not run on the real ~/.nook.")
         config.ensure_dirs()
         shutil.rmtree(gitops.path("r"), ignore_errors=True)
         gitops.create("r")
