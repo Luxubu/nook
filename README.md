@@ -103,6 +103,16 @@ apps:
 
 Commands run on this Mac in a fresh copy of the repo, for at most 15 minutes, and only when you click. If one fails, its last line is shown. They are off until you turn on **Allow app buttons** in the repo's Settings.
 
+## Your folders on this Mac
+
+Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. Buttons copy its path, show it in Finder, or open it in your editor.
+
+- Nook finds it by itself: it looks in `~/workspace` for git folders and reads where their `git push` goes. **Folder settings** (the sliders) changes where it looks, and your editor.
+- It tells you about changes you haven't committed or pushed, and when the folder is behind Nook.
+- It warns about copies of the same project that aren't connected to Nook, such as an old GitHub clone.
+- If there is no folder yet, **Clone** suggests a place next to your others.
+- It only looks. It never pulls, changes or deletes anything there.
+
 ## GitHub backup
 
 In a repo's **Settings → GitHub backup**, enter the address of a repo that already exists on GitHub. Nook then copies the default branch there after every push.

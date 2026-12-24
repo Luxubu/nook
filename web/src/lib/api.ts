@@ -42,6 +42,9 @@ export interface Overview { repos: RepoBrief[]; runs: Run[]; apps: AppBrief[] }
 export interface Paged { more: boolean; page: number }
 export interface OwnButtons { apps: Record<string, { start: string | null; stop: string | null; buttons: { name: string; run: string; confirm: string | null }[] }>; error: string | null }
 
+export interface LocalFolder { path: string; shown: string; remote: string; direct: boolean; to: string | null; branch: string | null; changed: number | null; ahead: number | null; behind: number | null; new_branch: boolean }
+export interface LocalFolders { folders: LocalFolder[]; others: { path: string; shown: string; to: string | null }[]; place: string | null; roots: string[]; cut: boolean; editor: string | null; editors: string[] }
+
 export class ApiError extends Error {
   constructor(message: string, readonly status = 0) { super(message) }
   get offline() { return this.status === 0 }
@@ -102,6 +105,7 @@ export const q = {
   secrets: (repo: string) => queryOptions({ queryKey: ['secrets', repo], queryFn: () => get<{ items: { name: string; updated: number }[] }>(`${base(repo)}/secrets`) }),
   backup: (repo: string) => queryOptions({ queryKey: ['backup', repo], queryFn: () => get<{ backup: Backup | null }>(`${base(repo)}/backup`) }),
   buttons: (repo: string) => queryOptions({ queryKey: ['buttons', repo], queryFn: () => get<OwnButtons>(`${base(repo)}/buttons`) }),
+  folders: (repo: string) => queryOptions({ queryKey: ['folders', repo], queryFn: () => get<LocalFolders>(`${base(repo)}/folders`) }),
   runs: (repo: string, page: string) => queryOptions({ queryKey: ['runs', repo, page], queryFn: () => get<Paged & { runs: Run[] }>(`/runs${qs({ repo, page })}`) }),
   run: (id: string) => queryOptions({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/runs/${enc(id)}`) }),
   apps: (repo: string) => queryOptions({ queryKey: ['apps', repo], queryFn: () => get<{ apps: AppFull[] }>(`/apps${qs({ repo })}`) }),
@@ -123,6 +127,7 @@ export async function ahead(client: QueryClient, href: string) {
   if (part[0] === 'apps') return Promise.all([now(q.watch()), now(q.apps(''))])
   if (part[0] !== 'r' || !part[1]) return
   const repo = part[1]
+  now(q.folders(repo)) // not waited for: the page can do without it
   await now(q.repo(repo))
   const r = client.getQueryData(q.repo(repo).queryKey)
   if (!r || r.status !== 'ready' || r.empty) return

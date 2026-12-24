@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import backup, code, config, control, db, deploy, gitops, monitor, render, runner, templates, workflow
+from . import backup, code, config, control, db, deploy, folders, gitops, monitor, render, runner, templates, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -67,7 +67,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders)", scope["path"])):
             if await run_in_threadpool(from_docker, scope["client"][1]):
                 problem = "Containers can't do that in Nook."
         if problem:
@@ -268,6 +268,26 @@ def delete_repo(name):
 @api("/repos/{name}/branch", "DELETE")
 def delete_branch(name, query):
     gitops.delete_branch(get_repo(name)["name"], query.get("name", ""))
+
+
+# ---------- folders on this Mac ----------
+
+@api("/repos/{name}/folders")
+def repo_folders(name):
+    return folders.info(get_repo(name))
+
+
+@api("/folders", "PUT")
+def set_folders(data):
+    if "roots" in data:
+        folders.set_roots(data["roots"])
+    if "editor" in data:
+        folders.set_editor(data["editor"])
+
+
+@api("/folders/open", "POST")
+def open_folder(data):
+    folders.show(data.get("path"), data.get("in"))
 
 
 # ---------- code ----------

@@ -23,7 +23,8 @@ HAS_DOCKER = shutil.which("docker") and subprocess.run(["docker", "info"], captu
 
 def quiet(tmp):
     """Look often, and write notifications to a file instead of showing them."""
-    return {"NOOK_CHECK": "1", "NOOK_NOTIFY": str(tmp / "notes"), "NOOK_TEST": str(PORT)}
+    return {"NOOK_CHECK": "1", "NOOK_NOTIFY": str(tmp / "notes"), "NOOK_TEST": str(PORT),
+            "NOOK_OPEN": str(tmp / "opened"), "NOOK_PROGRAMS": str(tmp / "programs")}
 
 
 def http(method, url, data=None, headers=None):
@@ -233,6 +234,89 @@ class Server(Harness):
         api("DELETE", "/repos/safe/backup")
         self.assertIsNone(state())
         self.assertEqual(there(), here())
+
+    def test_folders(self):
+        d = self.make("proj", {"a.txt": "1"}, mac=False)
+        top = self.tmp / "clones"
+        look = lambda: api("GET", "/repos/proj/folders")
+        # Where it looks can be chosen, but not everything, and not something that isn't there.
+        for bad in (["/"], ["~"], ["~/Library"], ["relative"], [str(top / "nope")], "x", [1]):
+            self.assertEqual(api("PUT", "/folders", {"roots": bad}, ok=False)[0], 400, bad)
+        api("PUT", "/folders", {"roots": [str(top), "", str(top)]})
+        r = look()
+        self.assertEqual((r["roots"], len(r["folders"]), r["others"]), ([str(top)], 1, []))
+
+        def state():
+            f = look()["folders"][0]
+            self.assertEqual(f["path"], str(d))
+            return f["changed"], f["ahead"], f["behind"], f["new_branch"]
+        self.assertEqual(state(), (0, 0, 0, False))
+        # Changes, commits here and commits only in Nook. Looking must not change the folder in any way.
+        (d / "a.txt").write_text("2")
+        (d / "new.txt").write_text("n")
+        self.assertEqual(state(), (2, 0, 0, False))
+        self.git("add", "-A", cwd=d)
+        self.git("commit", "-qm", "here", cwd=d)
+        self.assertEqual(state(), (0, 1, 0, False))
+        other = self.tmp / "away"
+        self.git("clone", "-q", f"{URL}/proj.git", str(other))
+        self.push(other, {"b.txt": "1"})
+        self.push(other, {"b.txt": "2"})
+        ran = self.tmp / "ran"
+        watcher = self.tmp / "watcher"
+        watcher.write_text(f"#!/bin/sh\ntouch '{ran}'\n")
+        watcher.chmod(0o755)
+        self.git("config", "core.fsmonitor", f"'{watcher}'", cwd=d)
+        (d / "a.txt").touch()   # git would like to refresh its index now
+        files = lambda: {str(p): (p.stat().st_mtime_ns, p.stat().st_size) for p in d.rglob("*")}
+        before = files()
+        self.assertEqual(state(), (0, 1, 2, False))
+        self.assertEqual(files(), before)
+        self.assertFalse(ran.exists())
+        self.git("config", "--unset", "core.fsmonitor", cwd=d)
+        self.git("switch", "-qc", "idea", cwd=d)
+        self.assertEqual(state(), (0, None, None, True))
+        self.git("switch", "-q", "main", cwd=d)
+        # Copies that push somewhere else: same address as this folder's other remote, or same name and history.
+        self.git("remote", "add", "github", "https://me:s3cret@github.com/Me/Proj.git", cwd=d)
+        for name, url in (("old", "git@github.com:me/proj.git"), ("fork", "https://example.com/you/proj"), ("unrelated", "https://example.com/you/thing")):
+            self.git("clone", "-q", str(d), str(top / "deep" / "er" / name))
+            self.git("remote", "set-url", "origin", url, cwd=top / "deep" / "er" / name)
+        namesake = top / "namesake"
+        self.git("init", "-q", str(namesake))
+        self.git("remote", "add", "origin", "https://example.com/them/proj", cwd=namesake)
+        self.git("commit", "-q", "--allow-empty", "-m", "else", cwd=namesake)
+        # Connected as a second remote: found, but it says that a plain push goes elsewhere.
+        both = top / "both"
+        self.git("clone", "-q", str(d), str(both))
+        self.git("remote", "set-url", "origin", "https://u:s3cret@example.com/x/y.git", cwd=both)
+        self.git("remote", "add", "nook", f"http://127.0.0.1:{PORT}/PROJ.git", cwd=both)
+        api("PUT", "/folders", {"roots": [str(top)]})   # saving also looks again at once
+        r = look()
+        self.assertEqual([(Path(f["path"]).name, f["direct"], f["to"], f["remote"]) for f in r["folders"]], [("proj", True, None, "origin"), ("both", False, "example.com/x/y", "nook")])
+        self.assertEqual({Path(f["path"]).name: f["to"] for f in r["others"]}, {"old": "github.com/me/proj", "fork": "example.com/you/proj"})
+        self.assertNotIn("s3cret", json.dumps(r))
+        # Opening: only folders Nook found, and only in programs it knows.
+        opened, apps = self.tmp / "opened", self.tmp / "programs"
+        self.assertEqual(api("POST", "/folders/open", {"path": "/etc", "in": "finder"}, ok=False)[0], 400)
+        self.assertIn("Choose your editor", api("POST", "/folders/open", {"path": str(d), "in": "editor"}, ok=False)[1])
+        api("POST", "/folders/open", {"path": str(d), "in": "finder"})
+        (apps / "Cursor.app").mkdir(parents=True)
+        self.assertEqual(look()["editor"], "Cursor")
+        (apps / "Zed.app").mkdir()
+        self.assertEqual((look()["editor"], look()["editors"]), (None, ["Cursor", "Zed"]))
+        self.assertEqual(api("PUT", "/folders", {"editor": "Calculator"}, ok=False)[0], 400)
+        api("PUT", "/folders", {"editor": "Zed"})
+        api("POST", "/folders/open", {"path": str(d), "in": "editor"})
+        self.assertEqual(opened.read_text(), f"-R\t{d}\n-a\t{apps / 'Zed.app'}\t{d}\n")
+        # A moved folder is found again by itself, and a repo without one gets a place next to the others.
+        shutil.move(d, top / "deep" / "moved")
+        self.assertNotIn(str(d), [f["path"] for f in look()["folders"]])
+        wait(lambda: str(top / "deep" / "moved") in json.dumps(look()), 15, "for the moved folder")
+        api("POST", "/repos", {"name": "empty"})
+        r = api("GET", "/repos/empty/folders")
+        self.assertEqual((r["folders"], r["others"]), ([], []))
+        self.assertIn("deep/empty", r["place"])
 
     def test_steps_secrets_and_conditions(self):
         wf = """

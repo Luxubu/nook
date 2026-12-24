@@ -1,3 +1,4 @@
+import { mkdirSync, readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, shot, test } from './nook'
@@ -54,6 +55,45 @@ test('importing: a copy that works and one that does not', async ({ page, nook }
   await expect(page.getByRole('heading', { name: "The import didn't work" })).toBeVisible()
   await page.getByRole('button', { name: 'Remove it and try again' }).click()
   await expect(page).toHaveURL(/new\?start=import/)
+})
+
+test('the folder to work in, and old copies @every', async ({ page, nook }) => {
+  const { name, dir } = await nook.repo('place', FILES), old = `${nook.dir}/older/${name}`
+  nook.git(nook.dir, 'clone', '-q', dir, old); nook.git(old, 'remote', 'set-url', 'origin', `https://github.com/me/${name}.git`)
+  for (const a of ['Cursor', 'Zed']) mkdirSync(`${nook.dir}/programs/${a}.app`, { recursive: true })
+  await page.goto(`/r/${name}`)
+  const line = page.getByRole('group', { name: 'Folder on this Mac' })
+  // Choosing where Nook looks
+  await expect(line).toContainText('No folder on this Mac yet')
+  await line.getByRole('button', { name: 'Folder settings' }).click()
+  await page.getByLabel('Where your projects are').fill('/nowhere')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert')).toContainText('There is no folder called /nowhere')
+  await page.getByLabel('Where your projects are').fill(nook.dir)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(line).toContainText(dir)
+  await expect(line).toContainText('Up to date with Nook')
+  await shot(page, 'folder')
+  nook.write(dir, { 'app.py': 'changed' })
+  await expect(line).toContainText('1 change not committed')
+  // The editor is asked for once
+  await line.getByRole('button', { name: 'Open in editor' }).click()
+  await page.getByText('Zed', { exact: true }).click()
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await line.getByRole('button', { name: 'Open in Zed' }).click()
+  await expect.poll(() => readFileSync(`${nook.dir}/opened`, 'utf8').split(`Zed.app\t${dir}\n`).length).toBe(3)
+  // Old copies
+  await line.getByRole('button', { name: '1 old or separate copy' }).click()
+  await expect(page.getByRole('dialog')).toContainText(`Pushes to github.com/me/${name}`)
+  await shot(page, 'folder-copies')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  // A second clone gets a warning
+  await page.getByRole('button', { name: 'Clone', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('You already work on this in')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 390, height: 800 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await shot(page, 'folder-phone')
 })
 
 test('looking at code @every', async ({ page, nook }) => {
@@ -120,15 +160,15 @@ test('writing files @every', async ({ page, nook }) => {
   await page.goto(`/r/${name}`)
   await page.getByRole('link', { name: 'Add file' }).click()
   await page.getByLabel('File name').fill('app.py')
-  await page.getByLabel('Content').fill('x')
+  await page.getByLabel('Content', { exact: true }).fill('x')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('already a file called')
   await page.getByLabel('File name').fill('new/note.txt')
-  await page.getByLabel('Content').fill('one\n')
-  await page.getByLabel('Content').press('End'); await page.getByLabel('Content').press('Tab')
-  await expect(page.getByLabel('Content')).toHaveValue(/ {2}/)
+  await page.getByLabel('Content', { exact: true }).fill('one\n')
+  await page.getByLabel('Content', { exact: true }).press('End'); await page.getByLabel('Content', { exact: true }).press('Tab')
+  await expect(page.getByLabel('Content', { exact: true })).toHaveValue(/ {2}/)
   await page.getByLabel('What changed?').fill('Write a note')
-  await page.getByLabel('Content').press('ControlOrMeta+s')
+  await page.getByLabel('Content', { exact: true }).press('ControlOrMeta+s')
   await expect(page.locator('.code')).toContainText('one')
   await expect(page.getByRole('link', { name: 'Write a note' })).toBeVisible()
   // a new name for the same file
@@ -141,14 +181,14 @@ test('writing files @every', async ({ page, nook }) => {
   await page.getByRole('link', { name: 'renamed.txt', exact: true }).click()
   // leaving with changes asks first
   await page.getByRole('link', { name: 'Edit', exact: true }).click()
-  await page.getByLabel('Content').fill('changed')
+  await page.getByLabel('Content', { exact: true }).fill('changed')
   await page.getByRole('link', { name: 'Commits' }).click()
   await page.getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByLabel('Content')).toHaveValue('changed')
+  await expect(page.getByLabel('Content', { exact: true })).toHaveValue('changed')
   // someone else pushed in the meantime: nothing typed is lost, and nothing is overwritten
   nook.git(dir, 'pull', '-q', 'nook', 'main'); await nook.push(dir, { 'other.txt': 'o' }, 'Meanwhile')
   await page.waitForTimeout(3000)
-  await expect(page.getByLabel('Content')).toHaveValue('changed')
+  await expect(page.getByLabel('Content', { exact: true })).toHaveValue('changed')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('changed while you were editing')
   await page.getByRole('link', { name: 'Commits' }).click()
@@ -166,9 +206,9 @@ test('a pipeline, from starter to live output @every', async ({ page, nook }) =>
   await page.goto(`/r/${name}/pipelines`)
   await page.getByRole('link', { name: 'Set up a pipeline' }).click()
   await expect(page.getByLabel('File name')).toHaveValue(/pipeline\.yml$/)
-  await page.getByLabel('Content').fill('on: push\njobs: nope')
+  await page.getByLabel('Content', { exact: true }).fill('on: push\njobs: nope')
   await expect(page.locator('form [aria-live]').first()).toContainText('jobs')
-  await page.getByLabel('Content').fill(JOB('echo first; sleep 2\nprintf "\\033[32mgreen words\\033[0m\\n"; sleep 3; echo last'))
+  await page.getByLabel('Content', { exact: true }).fill(JOB('echo first; sleep 2\nprintf "\\033[32mgreen words\\033[0m\\n"; sleep 3; echo last'))
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page).toHaveURL(/\/run\/\d+/)
   await expect(page.getByRole('log')).toContainText('first')
@@ -255,6 +295,7 @@ test('commits and changes @every', async ({ page, nook }) => {
 })
 
 test('settings @every', async ({ page, nook }) => {
+  await nook.repo('stays', FILES) // with no repos left, the home page would be the welcome page
   const { name, dir } = await nook.repo('set', { ...FILES, '.nook/apps.yml': 'apps:\n  thing:\n    buttons:\n      - {name: Do it, run: echo done}\n' })
   nook.git(dir, 'checkout', '-qb', 'old'); await nook.push(dir, { 'z.txt': 'z' }, 'On old', 'old')
   await page.goto(`/r/${name}/settings`)

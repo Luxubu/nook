@@ -6,7 +6,8 @@ import { Copy } from 'lucide-react'
 import { ahead, api, enc, q, type Repo } from '../lib/api'
 import { at } from '../lib/links'
 import { cn } from '../lib/format'
-import { Act, Button, Card, CopyLine, Loading, Notice, open, Page, Problem, Sheet } from '../components/ui'
+import { FolderLine, showClone } from '../components/Folder'
+import { Act, Button, Card, Loading, Notice, Page, Problem } from '../components/ui'
 
 export const useRepo = () => useOutletContext<Repo>()
 
@@ -30,8 +31,9 @@ export default function RepoLayout() {
         <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0"><h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{r.name}</h1>{r.description && <p className="mt-0.5 text-ink-muted">{r.description}</p>}</div>
-            {!r.empty && <Button icon={Copy} onClick={() => open((close) => <Sheet title={`Clone ${r.name}`} foot={<Button onClick={() => close()}>Close</Button>}><p>Run this in Terminal. No password is needed on this Mac.</p><CopyLine text={`git clone ${r.clone_url}`} /><p>Or connect a project you already have:</p><CopyLine text={`git remote add nook ${r.clone_url}`} /></Sheet>, 'max-w-lg')}>Clone</Button>}
+            {!r.empty && <Button icon={Copy} onClick={() => showClone(r)}>Clone</Button>}
           </div>
+          {!r.empty && <FolderLine repo={r.name} className="mt-2" />}
           <nav aria-label={r.name} className="-mb-px mt-3 flex gap-1 overflow-x-auto">
             {([['', 'Code'], ['commits', 'Commits'], ['pipelines', 'Pipelines'], ['apps', 'Apps'], ['settings', 'Settings']] as const).map(([k, t]) => (
               <Link key={k} to={at(name, k && '/' + k)} aria-current={k === tab ? 'page' : undefined} className={cn('border-b-2 px-3 py-2 text-[13px] font-medium transition-colors duration-100 focus-visible:ring-inset', k === tab ? 'border-brand-500 text-ink' : 'border-transparent text-ink-muted hover:border-border-strong hover:text-ink')}>{t}</Link>

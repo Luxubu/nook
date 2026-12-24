@@ -7,6 +7,7 @@ import { api, type AppFull, get, q, qs, type Watched, type WatchState } from '..
 import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
 import { useTitle } from '../components/Layout'
+import { FolderLine } from '../components/Folder'
 import { AppBadge, AppLink, Mark, showLog, WATCH } from '../components/status'
 import { Act, ask, Badge, Button, button, Card, Dot, Empty, Field, FormSheet, H2, Head, Loading, Mono, Notice, open, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
 import { useRepo } from './Repo'
@@ -87,7 +88,7 @@ export function AppsPage() {
 }
 
 function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
-  const client = useQueryClient(), [on, setOn] = useState(opened.has(i.key)), parts = i.parts ?? []
+  const client = useQueryClient(), [on, setOn] = useState(opened.has(i.key)), parts = i.parts ?? [], code = i.repo ?? i.buttons[0]?.repo ?? i.locked[0]?.repo
   const links = [...(i.url ? [[i.url, bare(i.url)]] : i.state === 'stopped' ? [] : (i.ports ?? []).map((p) => [`http://localhost:${p}`, `localhost:${p}`])), ...(i.link ? [[i.link, 'Control page']] : [])]
   const set = (data: Record<string, unknown>) => api('PATCH', '/watch', { key: i.key, ...data }).then(() => refresh(client))
   return (
@@ -105,6 +106,7 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
       {on && <div className="space-y-4 border-t bg-surface-subtle px-4 py-4 sm:pl-11">
         {i.note && !['stopped', 'down'].includes(i.state) && <Notice>{i.note}</Notice>}
         <Sub><span>{i.kind === 'site' && i.state === 'up' ? 'Watched without problems since' : SINCE[i.state]} <When t={i.since} /></span>{i.state === 'up' && i.cpu != null && <span>{i.cpu}% of one processor core</span>}</Sub>
+        {code && <FolderLine repo={code} />}
         <Doing i={i} />
         {i.kind === 'nook' ? app && <AppCard a={app} flat /> : i.kind === 'docker' && <ul className="overflow-hidden rounded-lg border bg-surface">{parts.map((c) => <Row key={c.container} className="px-3 py-2"><Dot tone={WATCH[c.state][1]} /><div className="min-w-0 flex-1"><span className="font-medium">{c.name}</span><Sub><span>{WATCH[c.state][0]}</span>{c.container !== c.name && <Mono>{c.container}</Mono>}</Sub></div><Act small look="ghost" icon={ScrollText} aria-label={`Logs of ${c.name}`} act={async () => { showLog(c.container, (await get<{ text: string }>(`/watch/log${qs({ key: i.key, container: c.container })}`)).text) }}>Logs</Act></Row>)}</ul>}
         <div className="flex flex-wrap gap-2">

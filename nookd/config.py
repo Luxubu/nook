@@ -10,6 +10,8 @@ DATA = Path(os.environ.get("NOOK_DATA", "~/.nook")).expanduser().resolve()
 PARALLEL_JOBS = int(os.environ.get("NOOK_PARALLEL", "3"))
 CHECK = float(os.environ.get("NOOK_CHECK", "15"))     # seconds between looks at your apps
 NOTIFY = os.environ.get("NOOK_NOTIFY")               # "off", or a file to write to instead of notifying (for tests)
+OPEN = os.environ.get("NOOK_OPEN")                   # a file to write to instead of opening folders (for tests)
+PROGRAMS = os.environ.get("NOOK_PROGRAMS", "/Applications:~/Applications").split(":")   # where your editors are
 TEST = os.environ.get("NOOK_TEST")                   # only see test containers that carry this mark
 STATIC = Path(__file__).resolve().parent.parent / "web" / "dist"   # built by web/build.sh
 
