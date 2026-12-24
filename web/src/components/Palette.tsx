@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitCommitHorizontal, Moon, Plus, Search, Settings, Workflow, type LucideIcon } from 'lucide-react'
+import { Activity, Archive, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitCommitHorizontal, Moon, Plus, Search, Settings, Workflow, type LucideIcon } from 'lucide-react'
 import { q } from '../lib/api'
 import { bare, cn } from '../lib/format'
 import { at } from '../lib/links'
@@ -36,7 +36,7 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
       out.push({ id: w.key, group: 'Apps', label: w.name, note: url ? `Open ${bare(url)}` : WATCH[w.state][0], icon: url ? ExternalLink : Boxes, go: url ? () => window.open(url, '_blank', 'noopener') : '/apps', more: w.state === 'stopped' })
     }
     for (const r of data?.runs ?? []) out.push({ id: 'u' + r.id, group: 'Recent runs', label: r.message, note: `${r.repo} #${r.number}, ${RUN[r.status][0].toLowerCase()}`, icon: Activity, go: `/run/${r.id}` })
-    out.push({ id: 'p1', group: 'Go to', label: 'Repos', icon: FolderGit2, go: '/' }, { id: 'p2', group: 'Go to', label: 'Runs', icon: Activity, go: '/runs' }, { id: 'p3', group: 'Go to', label: 'Apps', icon: Boxes, go: '/apps' },
+    out.push({ id: 'p1', group: 'Go to', label: 'Repos', icon: FolderGit2, go: '/' }, { id: 'p2', group: 'Go to', label: 'Runs', icon: Activity, go: '/runs' }, { id: 'p3', group: 'Go to', label: 'Apps', icon: Boxes, go: '/apps' }, { id: 'p6', group: 'Go to', label: 'Backup', icon: Archive, go: '/backup' },
       { id: 'p4', group: 'Go to', label: 'New repo', icon: Plus, go: '/new' }, { id: 'p5', group: 'Go to', label: 'Switch theme', icon: Moon, go: switchTheme })
     return out
   }, [data, watch])

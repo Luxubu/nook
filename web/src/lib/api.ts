@@ -45,6 +45,21 @@ export interface OwnButtons { apps: Record<string, { start: string | null; stop:
 export interface LocalFolder { path: string; shown: string; remote: string; direct: boolean; to: string | null; branch: string | null; changed: number | null; ahead: number | null; behind: number | null; new_branch: boolean }
 export interface LocalFolders { folders: LocalFolder[]; others: { path: string; shown: string; to: string | null }[]; place: string | null; roots: string[]; cut: boolean; editor: string | null; editors: string[] }
 
+export interface BackupResult { file?: string; size?: number; repos?: number; databases?: string[]; volumes?: number; problems?: string[]; repo?: string; secrets?: number; database?: string; kept?: string[] }
+interface BackupDetail { repos: number; databases: string[]; volumes: number; problems: string[] }
+export interface Full {
+  folder: string | null; auto: boolean; every: number; keep: number; password: boolean; away: boolean; drive: string | null; same_disk: boolean; repos: number
+  drives: { name: string; path: string; free: number; writable: boolean }[]; files: { path: string; name: string; size: number; at: number; status: string | null; detail: BackupDetail | null }[]
+  databases: { name: string; image: string | null; running: boolean; postgres: boolean; on: boolean }[] | null
+  last: { at: number; status: 'ok' | 'partial' | 'failed'; error: string | null; detail: Partial<BackupDetail> } | null; good: number | null; late: boolean
+  job: { kind: 'backup' | 'restore'; busy: boolean; text: string; done: number; error: string | null; result: BackupResult | null } | null
+  restored: { made: number; at: number; aside: string; problems: string[]; kept: string[] } | null
+}
+export interface BackupContents {
+  token: string; file: string; made: number; mac: string; problems: string[]; empty: boolean
+  repos: { name: string; branches: number; tags: number; size: number; here: boolean }[]; databases: { name: string; size: number; databases: string[] }[]; volumes: { app: string; repo: string }[]
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status = 0) { super(message) }
   get offline() { return this.status === 0 }
@@ -83,7 +98,7 @@ const same = (...at: number[]) => <T,>(old: T | undefined, query?: { queryKey: r
 const base = (repo: string) => `/repos/${enc(repo)}`
 export const q = {
   overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => get<Overview>('/overview') }),
-  status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number }>('/status') }),
+  status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number; backup: string | null }>('/status') }),
   repo: (repo: string) => queryOptions({ queryKey: ['repo', repo], queryFn: () => get<Repo>(base(repo)) }),
   tree: (repo: string, sha: string, path: string) => {
     const queryKey = ['tree', repo, sha, path] as const
@@ -109,6 +124,7 @@ export const q = {
   runs: (repo: string, page: string) => queryOptions({ queryKey: ['runs', repo, page], queryFn: () => get<Paged & { runs: Run[] }>(`/runs${qs({ repo, page })}`) }),
   run: (id: string) => queryOptions({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/runs/${enc(id)}`) }),
   apps: (repo: string) => queryOptions({ queryKey: ['apps', repo], queryFn: () => get<{ apps: AppFull[] }>(`/apps${qs({ repo })}`) }),
+  full: () => queryOptions({ queryKey: ['full'], queryFn: () => get<Full>('/full') }),
   watch: () => queryOptions({ queryKey: ['watch'], queryFn: () => get<Watch>('/watch') }),
 }
 
@@ -124,6 +140,7 @@ export async function ahead(client: QueryClient, href: string) {
   const now = (o: { queryKey: readonly unknown[] }) => client.prefetchQuery({ staleTime: 3000, ...o } as Parameters<QueryClient['prefetchQuery']>[0])
   if (part[0] === 'runs') return now(q.runs('', at.get('page') ?? ''))
   if (part[0] === 'run' && part[1]) return now(q.run(part[1]))
+  if (part[0] === 'backup') return now(q.full())
   if (part[0] === 'apps') return Promise.all([now(q.watch()), now(q.apps(''))])
   if (part[0] !== 'r' || !part[1]) return
   const repo = part[1]

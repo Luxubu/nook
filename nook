@@ -1,9 +1,10 @@
 #!/bin/bash
 # Starts Nook. "./nook install" also starts it at each login; "./nook uninstall" undoes that.
+# "./nook extract <backup file> <new folder>" unpacks a full backup without the web page.
 # The first start also installs what it needs into .venv.
 set -e
 cd "$(dirname "$0")"
-if ! .venv/bin/python -c 'import starlette, uvicorn, yaml, pygments, markdown_it, nh3' 2>/dev/null; then
+if ! .venv/bin/python -c 'import starlette, uvicorn, yaml, pygments, markdown_it, nh3, cryptography' 2>/dev/null; then
   echo "Setting up Nook for the first time…"
   rm -rf .venv
   python3 -m venv .venv
@@ -11,6 +12,7 @@ if ! .venv/bin/python -c 'import starlette, uvicorn, yaml, pygments, markdown_it
 fi
 case "${1:-}" in
   "") exec .venv/bin/python -m nookd ;;
+  extract) exec .venv/bin/python -m nookd.fullbackup "$@" ;;
   install|uninstall) exec .venv/bin/python -m nookd.login "$1" ;;
-  *) echo "Use ./nook, ./nook install or ./nook uninstall"; exit 2 ;;
+  *) echo "Use ./nook, ./nook install ./nook uninstall or ./nook extract"; exit 2 ;;
 esac

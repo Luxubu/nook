@@ -252,6 +252,14 @@ def show(path, where):
         args = ["-a", _app(name), path]
     else:
         raise FolderError("That request isn't valid.")
+    _run_open(args)
+
+
+def finder(path):
+    _run_open(["-R", path])
+
+
+def _run_open(args):
     if config.OPEN:
         with open(config.OPEN, "a") as f:
             f.write("\t".join(args) + "\n")

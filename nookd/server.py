@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import backup, code, config, control, db, deploy, folders, gitops, monitor, render, runner, templates, workflow
+from . import backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, render, runner, templates, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -67,7 +67,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full)", scope["path"])):
             if await run_in_threadpool(from_docker, scope["client"][1]):
                 problem = "Containers can't do that in Nook."
         if problem:
@@ -106,7 +106,7 @@ def api(path, *methods):
                 out = await run_in_threadpool(lambda: fn(**{k: v for k, v in args.items() if k in fn.__code__.co_varnames[:fn.__code__.co_argcount]}))
             except ApiError as e:
                 return JSONResponse({"error": str(e)}, e.status)
-            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError) as e:
+            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError) as e:
                 return JSONResponse({"error": str(e)}, 400)
             return out if isinstance(out, Response) else JSONResponse(out if out is not None else {"ok": True})
         ROUTES.append(Route("/api" + path, handler, methods=list(methods) or ["GET"], name=fn.__name__))
@@ -171,7 +171,7 @@ _docker = {"at": 0, "ok": True}
 def status():
     if time.time() - _docker["at"] > 10:
         _docker.update(at=time.time(), ok=deploy.docker("version", "-f", "{{.Server.Version}}", timeout=8)[0] == 0)
-    return {"docker": _docker["ok"], "free_gb": round(shutil.disk_usage(config.DATA).free / 1e9), "down": monitor.down(), "data": str(config.DATA)}
+    return {"docker": _docker["ok"], "free_gb": round(shutil.disk_usage(config.DATA).free / 1e9), "down": monitor.down(), "backup": fullbackup.trouble(), "data": str(config.DATA)}
 
 
 @api("/repos", "POST")
@@ -524,6 +524,67 @@ def delete_backup(name):
     db.ex("DELETE FROM backups WHERE repo_id=?", get_repo(name)["id"])
 
 
+# ---------- full backups ----------
+
+@api("/full")
+def get_full():
+    return fullbackup.info()
+
+
+@api("/full", "PATCH")
+def edit_full(data):
+    if fullbackup._job.get("busy"):
+        raise ApiError("Wait until the backup or restore has finished.", 409)
+    if "folder" in data:
+        fullbackup.set_folder(text_field(data, "folder", "a folder", 1000))
+    if "password" in data:
+        fullbackup.set_password(data["password"])
+    if "auto" in data:
+        fullbackup.change(auto=data["auto"] is True)
+    if data.get("every") in fullbackup.EVERY:
+        fullbackup.change(every=data["every"])
+    if type(data.get("keep")) is int and 1 <= data["keep"] <= 1000:
+        fullbackup.change(keep=data["keep"])
+    if "database" in data:
+        fullbackup.choose(text_field(data, "database", "a database"), data.get("on") is True)
+        fullbackup.found(True)
+
+
+@api("/full/run", "POST")
+def run_full():
+    fullbackup.run()
+
+
+@api("/full/open", "POST")
+def open_full(data):
+    return fullbackup.unlock(text_field(data, "file", "the backup's address", 1000), data.get("password"))
+
+
+@api("/full/restore", "POST")
+def restore_full(data):
+    token, name = data.get("token"), data.get("name")
+    if data.get("what") == "repo":
+        fullbackup.restore_repo(token, name)
+    elif data.get("what") == "database":
+        fullbackup.restore_database(token, name)
+    elif data.get("what") == "all":
+        fullbackup.restore_all(token, data.get("data") is True)
+    else:
+        raise ApiError("That request isn't valid.")
+
+
+@api("/full/show", "POST")
+def show_full(data):
+    if data.get("file") not in [f["path"] for f in fullbackup.files(fullbackup.settings()["folder"])]:
+        raise ApiError("That backup isn't there any more.", 404)
+    folders.finder(data["file"])
+
+
+@api("/full/restored", "DELETE")
+def dismiss_restored():
+    fullbackup.dismiss()
+
+
 # ---------- apps ----------
 
 @api("/apps")
@@ -734,12 +795,14 @@ async def lifespan(_app):
     await run_in_threadpool(runner.start)
     await run_in_threadpool(backup.start)
     monitor.start()
+    await run_in_threadpool(fullbackup.start)
     for r in db.q("SELECT name FROM repos WHERE status='ready'"):
         code.warm(r["name"])
     threading.Thread(target=deploy.start, daemon=True).start()
     print(f"Nook is ready: http://localhost:{config.PORT}", file=sys.stderr)
     yield
     backup.shutdown()
+    fullbackup.shutdown()
     monitor.shutdown()
     control.shutdown()
     await run_in_threadpool(runner.shutdown)

@@ -121,11 +121,23 @@ In a repo's **Settings → GitHub backup**, enter the address of a repo that alr
 - It uses this Mac's own GitHub sign-in (`gh auth setup-git` or the keychain), so no token is stored in Nook.
 - It asks first if the GitHub repo is public.
 - If GitHub can't be reached, it tries again every 15 minutes, and when Nook starts.
-- Other branches, tags, secrets, runs and app data are not included.
+- Other branches, tags, secrets, runs and app data are not included. The full backup has those.
+
+## Full backup
+
+The **Backup** page saves everything in one encrypted file, in a folder you choose, such as one on an external drive.
+
+- **What's in it:** every repo with all its branches and tags, secrets, settings, runs and logs, the files your deployed apps keep, and the PostgreSQL databases in your Docker containers. A database that is off can't be saved; Nook tells you if one you chose is missing.
+- **What isn't:** work you haven't pushed to Nook, other kinds of databases, and what an app keeps in your browser. Docker images aren't either: after moving to a new Mac, run each app's pipeline once.
+- **The password** can't be reset. Nook keeps a key made from it, so it can back up by itself, but never the password, and always asks for it to restore.
+- **By itself:** every day or week, when the folder can be reached, so also soon after you connect the drive. It reads each new backup back in full before it removes older ones, and tells you if one fails or if a week goes by without one.
+- **Restoring:** one repo (next to the one you have, if there is one), one database, or everything. What was there before is kept: databases as `name_before_<date>` in the same container, and the rest in `~/.nook/before-restore-<date>`. Delete those yourself when you're sure.
+- **On a new Mac:** start Nook, open **Backup → Restore from a file**, and choose **Restore everything**.
+- **Without the web page:** `./nook extract <backup file> <new folder>` writes everything in a backup to a folder, unencrypted.
 
 ## Your data
 
-Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets and apps. Back up that folder to back up Nook.
+Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets and apps. The Backup page saves all of it.
 
 | Setting | Default |
 | --- | --- |

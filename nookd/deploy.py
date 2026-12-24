@@ -211,6 +211,8 @@ def _launch(app, rel, log):
     if spec["type"] == "docker":
         cmd = [config.DOCKER, "run", "-d", "--name", container(app_id), "--label", f"nook.app={app_id}",
                "--restart", "unless-stopped", "-p", f"127.0.0.1:{spec['port']}:{spec['container_port']}"]
+        if docker("image", "inspect", f"{container(app_id)}:{rel['id']}", timeout=20)[0] and not docker("version", "-f", "{{.Server.Version}}", timeout=15)[0]:
+            raise DeployError("This version isn't on this Mac. Run its pipeline to make it again.")
         flags, cenv = docker_env({"PORT": str(spec["container_port"]), **env})
         for vol, where in spec["volumes"]:
             cmd += ["-v", f"{config.PREFIX}-{app_id}-{vol}:{where}"]
@@ -420,6 +422,18 @@ def _look_after(app):
         return
     _restarts[app["id"]] = recent + [time.time()]
     _revive(app, "The app stopped by itself. Starting it again.")
+
+
+def realign():
+    """After a whole restore: the containers here may be of other versions than the restored data says, or of no app at all."""
+    apps = {a["id"]: a for a in db.q("SELECT * FROM apps")}
+    for name in docker("ps", "-a", "--filter", f"name=^{config.PREFIX}-app-", "--format", "{{.Names}}")[1].split():
+        app = apps.get(int(name.rsplit("-", 1)[1])) if name.startswith(f"{config.PREFIX}-app-") and name.rsplit("-", 1)[1].isdigit() else None
+        if not app or app["desired"] != "running":
+            docker("stop", "-t", "10", name)    # it comes back with "docker start"
+        elif docker("inspect", "-f", "{{.Config.Image}}", name)[1] != f"{name}:{app['release_id']}" or \
+                docker("inspect", "-f", "{{.State.Status}}", name)[1] != "running":
+            docker("rm", "-f", name)    # start() makes it again from the restored version
 
 
 def start():

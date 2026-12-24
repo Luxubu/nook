@@ -436,7 +436,7 @@ test('search by keyboard, and the theme @every', async ({ page, nook }) => {
 test('on a phone', async ({ page, nook }) => {
   const { name } = await nook.repo('small', FILES)
   await page.setViewportSize({ width: 375, height: 760 })
-  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/new']) {
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} fits`).toBe(true)
   }
@@ -459,21 +459,19 @@ test('when Nook stops and starts again', async ({ page, nook }) => {
   await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 10000 })
 })
 
-test('everyone can use it: contrast, names and roles, in both themes', async ({ page, nook }) => {
+for (const theme of ['light', 'dark']) test(`everyone can use it: contrast, names and roles, ${theme}`, async ({ page, nook }) => {
   const { name } = await nook.repo('axe', { ...FILES, [FLOW]: JOB('echo hi; exit 1') }, { mac: true })
   await expect.poll(async () => (await nook.api('GET', `/repos/${name}`)).run?.status, { timeout: 20000 }).toBe('failed')
   const id = (await nook.api('GET', `/repos/${name}`)).run.id, sha = (await nook.api('GET', `/repos/${name}`)).branches[0].sha
   await page.route('**/api/watch', (r) => r.fulfill({ json: WATCH() }))
   const found: string[] = []
-  for (const theme of ['light', 'dark']) {
-    await page.addInitScript((t) => localStorage.setItem('nook-theme', t), theme)
-    for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/new']) {
-      await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible(); await page.waitForTimeout(350)
-      if (u === '/apps') await page.getByRole('button', { name: /^Demo/ }).click()
-      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
-      for (const v of violations) found.push(`${theme} ${u}: ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 140) + ' ' + (n.any[0]?.message ?? '')).join(' | ')}`)
-      if (theme === 'dark') await shot(page, 'dark-' + (u.split('?')[0].replace(name, 'r').replace(sha, 'sha').replace(/\W+/g, '-') || 'home'))
-    }
+  await page.addInitScript((t) => localStorage.setItem('nook-theme', t), theme)
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/backup', '/new']) {
+    await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible(); await page.waitForTimeout(350)
+    if (u === '/apps') await page.getByRole('button', { name: /^Demo/ }).click()
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()
+    for (const v of violations) found.push(`${theme} ${u}: ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.html.slice(0, 140) + ' ' + (n.any[0]?.message ?? '')).join(' | ')}`)
+    if (theme === 'dark') await shot(page, 'dark-' + (u.split('?')[0].replace(name, 'r').replace(sha, 'sha').replace(/\W+/g, '-') || 'home'))
   }
   expect(found).toEqual([])
 })
@@ -495,4 +493,70 @@ test('speed: pages open at once', async ({ page, nook }) => {
   for (const [k, u, want] of [['repo', b, 'Last change'], ['commits', b + '/commits', 'c39'], ['pipelines', b + '/pipelines', 'New pipeline'], ['apps', b + '/apps', 'Nothing deployed yet'], ['settings', b + '/settings', 'Save secret'], ['code again', b, 'Last change'], ['folder', b + '?path=src', 'm59.py'], ['runs', '/runs', 'Test'], ['all apps', '/apps', 'Watch a web address'], ['home', '/', 'Recent runs']] as const) out[k] = await time(u, want).catch((e) => { throw new Error(k + ': ' + e.message) })
   console.log('click to display, ms:', JSON.stringify(out))
   for (const [k, ms] of Object.entries(out)) expect(ms, k).toBeLessThan(100)
+})
+
+test('full backup: setting up, bringing back a repo, then everything @every', async ({ page, nook }) => {
+  test.setTimeout(90_000)
+  const { name, dir } = await nook.repo('precious', FILES), folder = `${nook.dir}/drive/Nook`
+  await nook.api('PUT', `/repos/${name}/secrets`, { name: 'TOKEN', value: 'hidden words' })
+  await page.goto('/')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Backup' }).click()
+  await expect(page.getByRole('heading', { name: 'Keep a full copy of everything' })).toBeVisible()
+  await shot(page, 'backup-setup')
+  const first = page.getByRole('button', { name: 'Save and make the first backup' })
+  await page.getByLabel('Folder', { exact: true }).fill(folder)
+  await page.getByLabel('Backup password').fill('correct horse battery')
+  await page.getByLabel('Type it again').fill('correct horse')
+  await first.click()
+  await expect(page.getByRole('alert')).toContainText("aren't the same")
+  await page.getByLabel('Type it again').fill('correct horse battery')
+  await first.click()
+  await expect(page.getByRole('heading', { name: 'Last backup just now' })).toBeVisible()
+  await expect(page.getByText('Encrypted, and checked that it opens')).toBeVisible()
+  await expect(page.getByText(/on the same disk as Nook/)).toBeVisible()
+  await shot(page, 'backup')
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+
+  // settings
+  await page.getByLabel('Keep the newest').selectOption('5')
+  await page.getByLabel('How often').selectOption('7')
+  await expect.poll(async () => { const f = await nook.api('GET', '/full'); return [f.keep, f.every] }).toEqual([5, 7])
+  await page.getByRole('switch', { name: 'Back up by itself' }).click()
+  await expect(page.getByRole('switch', { name: 'Back up by itself' })).toHaveAttribute('aria-checked', 'false')
+
+  // a wrong password, then what is in it
+  await nook.api('DELETE', `/repos/${name}`)
+  await page.getByRole('button', { name: 'Restore…' }).first().click()
+  await page.getByLabel('Its password').fill('wrong password')
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText("doesn't open this backup")
+  await page.getByLabel('Its password').fill('correct horse battery')
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /^Backup from/ })).toBeVisible()
+  await shot(page, 'backup-contents')
+  expect((await new AxeBuilder({ page }).include('dialog').analyze()).violations).toEqual([])
+  await page.getByRole('button', { name: `Restore ${name}` }).click()
+  await page.getByRole('button', { name: `Open ${name}` }).click()
+  await expect(page.getByRole('link', { name: 'app.py' })).toBeVisible()
+
+  // everything, from the file's address: Nook restarts, and the page finds it again
+  await nook.push(dir, { 'newer.txt': 'x' }, 'Newer than the backup')
+  const file = (await nook.api('GET', '/full')).files[0].path
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Backup' }).click()
+  await page.getByRole('button', { name: 'Restore from a file' }).click()
+  await page.getByLabel('Backup file').fill(file)
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByLabel('Its password').fill('correct horse battery')
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.getByRole('button', { name: 'Restore everything' }).click()
+  const sure = page.getByRole('dialog').filter({ hasText: 'Restore everything?' })
+  await sure.getByRole('textbox').fill('restore')
+  await sure.getByRole('button', { name: 'Restore everything' }).click()
+  await expect(page.getByRole('heading', { name: /^Nook is back as it was/ })).toBeVisible({ timeout: 30_000 })
+  await shot(page, 'backup-restored')
+  await page.getByRole('button', { name: 'Got it' }).click()
+  await expect(page.getByRole('heading', { name: /^Nook is back as it was/ })).toBeHidden()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click()
+  await expect(page.getByRole('link', { name: 'app.py' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'newer.txt' })).toHaveCount(0)
 })

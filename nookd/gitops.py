@@ -57,13 +57,17 @@ mv "$tmp" "$spool/$(date +%s)-$(basename "$tmp" | cut -c6-).push"
 """
 
 
+def hook():
+    return HOOK.format(spool=shlex.quote(str(config.SPOOL)))
+
+
 def setup(repo):
-    hook = path(repo) / "hooks" / "post-receive"
-    hook.parent.mkdir(exist_ok=True)
-    for sample in hook.parent.glob("*.sample"):
+    file = path(repo) / "hooks" / "post-receive"
+    file.parent.mkdir(exist_ok=True)
+    for sample in file.parent.glob("*.sample"):
         sample.unlink()
-    hook.write_text(HOOK.format(spool=shlex.quote(str(config.SPOOL))))
-    hook.chmod(0o755)
+    file.write_text(hook())
+    file.chmod(0o755)
     # A global core.hooksPath would otherwise silently disable our hook.
     run(repo, "config", "core.hooksPath", "hooks")
     run(repo, "config", "http.receivepack", "true")

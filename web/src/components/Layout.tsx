@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Boxes, ChevronRight, FolderGit2, Menu, Moon, Plus, Search, Sun, X } from 'lucide-react'
+import { Activity, Archive, Boxes, ChevronRight, FolderGit2, Menu, Moon, Plus, Search, Sun, X } from 'lucide-react'
 import { ahead, ApiError, q } from '../lib/api'
 import { cn } from '../lib/format'
 import { at } from '../lib/links'
@@ -42,7 +42,7 @@ export default function Layout() {
 
   const part = here.pathname.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
   const repo = part[0] === 'r' ? part[1] : undefined, offline = error instanceof ApiError && error.offline
-  const nav = [['/', 'Repos', FolderGit2, !part.length], ['/runs', 'Runs', Activity, part[0] === 'runs' || part[0] === 'run'], ['/apps', 'Apps', Boxes, part[0] === 'apps']] as const
+  const nav = [['/', 'Repos', FolderGit2, !part.length], ['/runs', 'Runs', Activity, part[0] === 'runs' || part[0] === 'run'], ['/apps', 'Apps', Boxes, part[0] === 'apps'], ['/backup', 'Backup', Archive, part[0] === 'backup']] as const
 
   return (
     <div className="min-h-screen lg:pl-56">
@@ -56,7 +56,8 @@ export default function Layout() {
         <div className="space-y-0.5 px-2 pt-3">
           {nav.map(([to, label, Icon, on]) => (
             <Link key={to} to={to} className={item(on)} aria-current={on ? 'page' : undefined}><Icon className="h-4 w-4" aria-hidden /><span className="flex-1">{label}</span>
-              {to === '/apps' && !!health?.down && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white" title={`${health.down} down`}>{health.down}<span className="sr-only"> down</span></span>}</Link>
+              {to === '/apps' && !!health?.down && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white" title={`${health.down} down`}>{health.down}<span className="sr-only"> down</span></span>}
+              {to === '/backup' && health?.backup && <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-400 text-[11px] font-bold leading-none text-slate-950" title={health.backup}>!<span className="sr-only"> {health.backup}</span></span>}</Link>
           ))}
         </div>
         <div className="flex items-center justify-between px-2 pb-1 pl-4 pt-5"><h2 className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Your repos</h2><Link to="/new" aria-label="New repo" className="grid h-6 w-6 place-items-center rounded-md text-slate-400 hover:bg-white/5 hover:text-white"><Plus className="h-3.5 w-3.5" /></Link></div>
@@ -91,7 +92,7 @@ export default function Layout() {
   )
 }
 
-const NAMES: Record<string, string> = { runs: 'Runs', run: 'Run', apps: 'Apps', new: 'New repo', commits: 'Commits', commit: 'Commit', pipelines: 'Pipelines', settings: 'Settings', file: 'Code', edit: 'Edit' }
+const NAMES: Record<string, string> = { runs: 'Runs', run: 'Run', apps: 'Apps', backup: 'Backup', new: 'New repo', commits: 'Commits', commit: 'Commit', pipelines: 'Pipelines', settings: 'Settings', file: 'Code', edit: 'Edit' }
 function Crumbs({ part }: { part: string[] }) {
   const list: [string, string][] = []
   if (part[0] === 'r' && part[1]) {

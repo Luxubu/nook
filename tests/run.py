@@ -13,8 +13,9 @@ sys.path.insert(0, str(ROOT))
 
 def main():
     from tests.test_server import Server
+    from tests.test_full import Full
     from tests.test_watch import Watch
-    names = [f"{c.__module__}.{c.__name__}.{n}" for c in (Server, Watch) for n in unittest.TestLoader().getTestCaseNames(c)]
+    names = [f"{c.__module__}.{c.__name__}.{n}" for c in (Server, Watch, Full) for n in unittest.TestLoader().getTestCaseNames(c)]
     names.sort(key=lambda n: "deploy" not in n and "docker" not in n)  # the slow ones first
     groups = ["tests.test_workflow", "tests.test_gitops"] + names
     began = time.time()
