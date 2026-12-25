@@ -23,6 +23,18 @@ class Parse(unittest.TestCase):
         self.assertTrue(w.matches_push(wf, "release/1/2"))
         self.assertFalse(w.matches_push(wf, "dev"))
 
+    def test_path_filter(self):
+        wf = w.parse(BASE.replace("on: push", "on:\n  push:\n    paths: ['app/**', '*.md', '**/x.py', 'a+b/?.c']"))
+        for f, yes in {"app/a": 1, "app/b/c.txt": 1, "apple/a": 0, "R.md": 1, "docs/R.md": 0, "x.py": 1, "a/b/x.py": 1,
+                       "a/ax.py": 0, "a+b/1.c": 1, "a+b/12.c": 0, "aab/1.c": 0}.items():
+            self.assertEqual(w.matches_paths(wf, [f]), bool(yes), f)
+        self.assertTrue(w.matches_paths(wf, ["no", "app/a"]))
+        self.assertFalse(w.matches_paths(wf, []))
+        self.assertTrue(w.matches_paths(wf, None))
+        self.assertTrue(w.matches_paths(w.parse(BASE), []))
+        for p in ("!app/a", "/app", "./app"):
+            self.bad(BASE.replace("on: push", f"on:\n  push:\n    paths: ['{p}']"), "isn't supported")
+
     def test_clear_errors(self):
         self.bad("", "empty")
         self.bad("a: [", "can't be read")

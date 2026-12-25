@@ -344,6 +344,20 @@ def diff(repo, a, b):
     return parse_diff(text(repo, "diff-tree", "-r", "-p", "--no-color", "--no-ext-diff", "--no-textconv", "-M", a, b))
 
 
+def changed_files(repo, branch, old, new):
+    """Every file a push changed, added or removed, or None if that can't be told. A new branch is compared
+    with where it left the default branch."""
+    if set(old) == {"0"}:
+        top = try_resolve(repo, "HEAD") if branch != head(repo) else None
+        old = merge_base(repo, top, new) if top else None
+        if not old:
+            return None
+    try:
+        return [f for f in text(repo, "diff-tree", "-r", "-z", "--name-only", "--no-renames", old, new).split("\0") if f]
+    except GitError:
+        return None
+
+
 def try_merge(repo, into, sha):
     """(the merged files as a tree, []) or (None, the files that conflict). Changes no branch."""
     def ask():

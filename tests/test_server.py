@@ -407,6 +407,44 @@ jobs:
         self.assertIn("Allow Mac jobs", self.logs(run))
         self.assertFalse((self.tmp / "ran").exists())
 
+    def test_only_when_some_files_change(self):
+        job = "jobs:\n  a: {runs-on: mac, steps: [{run: echo hi}]}\n"
+        d = self.make("picky", {".nook/workflows/all.yml": "on: push\n" + job, "app/a.txt": "1", "b.txt": "1",
+                                ".nook/workflows/some.yml": "on:\n  push:\n    paths: ['app/**']\n" + job})
+
+        def ran():
+            """The pipelines the newest commit started. all.yml is always one, so it shows the push was handled."""
+            sha = self.git("rev-parse", "HEAD", cwd=d).stdout.strip()
+
+            def look():
+                files = sorted(r["file"] for r in api("GET", "/runs?repo=picky")["runs"] if r["sha"] == sha)
+                return "all.yml" in files and files
+            wait(look, 20, "for the push")
+            time.sleep(0.5)
+            return look()
+        both = ["all.yml", "some.yml"]
+        self.assertEqual(ran(), both)                       # the first push
+        self.push(d, {"b.txt": "2"})
+        self.assertEqual(ran(), ["all.yml"])
+        self.push(d, {"app/a.txt": "2"})
+        self.assertEqual(ran(), both)
+        self.git("commit", "-q", "--allow-empty", "-m", "in between", cwd=d)
+        self.git("mv", "app/a.txt", "c.txt", cwd=d)         # moved out counts, and so does any commit of the push
+        self.git("commit", "-qm", "move", cwd=d)
+        self.push(d, {"b.txt": "3"})
+        self.assertEqual(ran(), both)
+        self.git("switch", "-qc", "one", cwd=d)             # new branches: compared with where they started
+        self.push(d, {"b.txt": "4"}, "one")
+        self.assertEqual(ran(), ["all.yml"])
+        self.git("switch", "-qc", "two", "main", cwd=d)
+        self.push(d, {"app/n.txt": "1"}, "two")
+        self.assertEqual(ran(), both)
+        n = len(api("GET", "/runs?repo=picky")["runs"])
+        self.git("push", "-q", "origin", "main:same", cwd=d)    # a branch that changes nothing yet
+        wait(lambda: len(api("GET", "/runs?repo=picky")["runs"]) > n, 20, "for the push")
+        time.sleep(0.5)
+        self.assertEqual([r["file"] for r in api("GET", "/runs?repo=picky")["runs"] if r["branch"] == "same"], ["all.yml"])
+
     def test_broken_file_is_reported(self):
         self.make("broken", {".nook/workflows/w.yml": "on: push\njobs: {}\n"})
         self.assertIn("at least one job", self.finished("broken", 1)["error"])

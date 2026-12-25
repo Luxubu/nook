@@ -58,13 +58,16 @@ def create_run(repo, file, wf, event, branch, sha, error=None):
     return rid
 
 
-def on_push(repo, branch, sha):
-    ids = []
+def on_push(repo, branch, old, sha):
+    ids, changed = [], ()
     for file, wf, err, _ in workflows(repo, sha):
         if err:
             ids.append(create_run(repo, file, None, "push", branch, sha, f"{workflow.FOLDER}/{file}: {err}"))
         elif workflow.matches_push(wf, branch):
-            ids.append(create_run(repo, file, wf, "push", branch, sha))
+            if wf["on"]["push"]["paths"] and changed == ():
+                changed = gitops.changed_files(repo["name"], branch, old, sha)
+            if workflow.matches_paths(wf, changed):
+                ids.append(create_run(repo, file, wf, "push", branch, sha))
     return ids
 
 
@@ -298,7 +301,7 @@ def pushed(repo, branch, old, new):
         gitops.set_head(repo["name"], branch)
     backup.changed()
     code.warm(repo["name"], new)
-    return on_push(repo, branch, new)
+    return on_push(repo, branch, old, new)
 
 
 def _spool_loop():

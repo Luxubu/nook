@@ -12,7 +12,7 @@ import { Pager } from './Commits'
 import { useRepo } from './Repo'
 
 const describe = (on: Pipeline['on']) => [
-  on.push && (on.push.branches.length ? `Runs on push to ${on.push.branches.join(', ')}` : 'Runs on every push'), on.schedule && `Schedule: ${on.schedule.join('; ')}`,
+  on.push && (on.push.branches.length ? `Runs on push to ${on.push.branches.join(', ')}` : 'Runs on every push') + (on.push.paths?.length ? ` that changes ${on.push.paths.join(' or ')}` : ''), on.schedule && `Schedule: ${on.schedule.join('; ')}`,
 ].filter(Boolean).join('. ') || 'Runs when you press Run'
 
 export function PipelinesPage() {

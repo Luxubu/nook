@@ -33,7 +33,7 @@ export interface Tree { items: TreeItem[]; sha: string; commit: Commit; readme: 
 export interface FileData { path: string; sha: string; size: number; kind: 'text' | 'image' | 'binary' | 'large'; commit: Commit | null; lines?: string[]; text?: string; editable?: boolean; html?: string; image?: boolean }
 export type DiffLine = [string, number | null, number | null, string]
 export interface DiffFile { path: string; old: string | null; status: string; adds: number; dels: number; lines: DiffLine[]; binary: boolean; cut: boolean }
-export interface Pipeline { file: string; name: string; error: string | null; warnings: string[]; on: { push?: { branches: string[] }; schedule?: string[] }; jobs: string[]; mac: boolean }
+export interface Pipeline { file: string; name: string; error: string | null; warnings: string[]; on: { push?: { branches: string[]; paths?: string[] }; schedule?: string[] }; jobs: string[]; mac: boolean }
 export interface Starter { id: string; title: string; text: string; yaml: string; match: boolean }
 export type WatchState = 'up' | 'down' | 'updating' | 'stopped' | 'unknown'
 export interface Watched {

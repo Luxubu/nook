@@ -33,6 +33,7 @@ name: Test and deploy
 on:
   push:
     branches: [main]
+    paths: ["app/**"]        # optional: only when these files change
   schedule:
     - cron: "0 3 * * *"      # 3:00 every day, in this Mac's time
   workflow_dispatch:          # optional: every pipeline has a Run button

@@ -101,8 +101,11 @@ def _triggers(on, warnings):
     for ev, conf in _map(on, "“on”").items():
         if ev == "push":
             c = _map(conf, "“push”")
-            _only(c, ["branches", "branches-ignore"], "“push”")
-            out["push"] = {"branches": _list(c.get("branches")), "ignore": _list(c.get("branches-ignore"))}
+            _only(c, ["branches", "branches-ignore", "paths"], "“push”")
+            out["push"] = {"branches": _list(c.get("branches")), "ignore": _list(c.get("branches-ignore")), "paths": _list(c.get("paths"))}
+            for p in out["push"]["paths"]:
+                if p.startswith(("!", "/", "./")):
+                    raise WorkflowError(f"“{p}” in “paths” isn't supported. Use files inside the repo, such as app/** or '*.md'.")
         elif ev == "workflow_dispatch":
             if conf:
                 warnings.append("Inputs for manual runs aren't supported, so they are ignored.")
@@ -269,6 +272,20 @@ def fill(s, ctx):
 
 def fill_env(env, ctx):
     return {k: fill(v, ctx) for k, v in env.items()}
+
+
+def _path_pattern(p):
+    """As on GitHub: * stays inside one folder, ** goes into every folder below."""
+    out = ""
+    for bit in re.split(r"(\*\*/|\*\*|\*|\?)", p):
+        out += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(bit, re.escape(bit))
+    return re.compile(out, re.S)
+
+
+def matches_paths(wf, changed):
+    """Whether a push that changed these files should run it. None means that isn't known, so it runs."""
+    pats = [_path_pattern(p) for p in wf["on"]["push"]["paths"]]
+    return not pats or changed is None or any(p.fullmatch(f) for p in pats for f in changed)
 
 
 def matches_push(wf, branch):
