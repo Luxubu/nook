@@ -61,6 +61,8 @@ function OneRun({ id }: { id: string }) {
   const go = useNavigate(), client = useQueryClient(), [picked, pick] = useState<number | null>(null), watched = useRef<number | null>(null)
   const { data: run, error } = useQuery({ ...q.run(id), refetchInterval: (x) => (x.state.data && over(x.state.data.status) ? 5000 : 800) })
   useTitle(run ? `${run.message} · ${run.repo}` : 'Run')
+  const { data: r } = useQuery({ ...q.repo(run?.repo ?? ''), enabled: !!run })
+  const side = !!run && !!r && run.branch !== r.default_branch && r.branches.some((b) => b.name === run.branch)
   const status = run?.status
   useEffect(() => { if (status) client.invalidateQueries({ queryKey: ['overview'] }) }, [status, client]) // the sidebar's dot changes with it
   if (!run) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
@@ -74,7 +76,7 @@ function OneRun({ id }: { id: string }) {
           {over(run.status) ? <Act icon={RotateCcw} act={async () => go(`/run/${(await api<{ id: number }>('POST', `/runs/${id}/rerun`)).id}`)}>Run again</Act>
             : <Act icon={Square} act={async () => { await api('POST', `/runs/${id}/cancel`); toast('Stopping…'); client.invalidateQueries({ queryKey: ['run', id] }) }}>Cancel</Act>}
         </Head>
-        <div className="flex flex-wrap items-center gap-3"><RunBadge s={run.status} /><Sub><span>{EVENT[run.event]}</span><span><GitBranch className="mr-1 inline h-3 w-3" aria-hidden />{run.branch}</span><Sha repo={run.repo} sha={run.sha} /><When t={run.created} />{run.started && <Took from={run.started} to={run.finished} />}</Sub></div>
+        <div className="flex flex-wrap items-center gap-3"><RunBadge s={run.status} /><Sub><span>{EVENT[run.event]}</span><span><GitBranch className="mr-1 inline h-3 w-3" aria-hidden />{run.branch}</span><Sha repo={run.repo} sha={run.sha} />{side && <Link className="link" to={at(run.repo, '/review', { branch: run.branch })}>Review and merge</Link>}<When t={run.created} />{run.started && <Took from={run.started} to={run.finished} />}</Sub></div>
       </div>
       {run.error && <Notice tone="bad">{run.error}</Notice>}
       {run.jobs.length > 1 && <Graph jobs={run.jobs} picked={job?.id} pick={pick} />}

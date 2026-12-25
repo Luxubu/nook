@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { File, Folder, GitBranch, Link2, Pencil, Plus, Trash2, UploadCloud } from 'lucide-react'
+import { File, Folder, GitBranch, GitMerge, Link2, Pencil, Plus, Trash2, UploadCloud } from 'lucide-react'
 import { api, enc, q, qs, type Repo, shaOf } from '../lib/api'
 import { at, fixLinks } from '../lib/links'
 import { cn, plural, size } from '../lib/format'
@@ -56,7 +56,7 @@ export function TreePage() {
       {!path && (r.run || r.apps.length > 0) && <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><Track run={r.run} apps={r.apps} />{r.run && <Link className="link text-[13px] font-medium" to={`/run/${r.run.id}`}>See run</Link>}</Card>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3"><RefPicker r={r} page="" path={path} />{path && <Path repo={r.name} refName={refName} path={path} />}</div>
-        {r.branches.some((b) => b.name === ref) && <Link className={button('outline')} to={at(r.name, '/edit', { ref, path: folder, new: 1 })}><Plus className="h-3.5 w-3.5" aria-hidden />Add file</Link>}
+        {r.branches.some((b) => b.name === ref) && <div className="flex gap-2">{ref !== r.default_branch && <Link className={button('outline')} to={at(r.name, '/review', { branch: ref })}><GitMerge className="h-3.5 w-3.5" aria-hidden />Review and merge</Link>}<Link className={button('outline')} to={at(r.name, '/edit', { ref, path: folder, new: 1 })}><Plus className="h-3.5 w-3.5" aria-hidden />Add file</Link></div>}
       </div>
       {!t ? error ? <Problem error={error} /> : <Loading rows={10} /> : <>
         <Card>

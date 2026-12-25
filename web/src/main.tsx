@@ -16,6 +16,7 @@ import RepoLayout from './pages/Repo'
 import { FilePage, TreePage } from './pages/Code'
 import Edit from './pages/Edit'
 import { CommitPage, CommitsPage } from './pages/Commits'
+import { BranchesPage, ReviewPage } from './pages/Branches'
 import { PipelinesPage, RunPage, RunsPage } from './pages/Runs'
 import { AppsPage, RepoAppsPage } from './pages/Apps'
 import BackupPage from './pages/Backup'
@@ -47,6 +48,8 @@ const router = createBrowserRouter([{
           { path: 'edit', element: <Edit /> },
           { path: 'commits', element: <CommitsPage /> },
           { path: 'commit/:sha', element: <CommitPage /> },
+          { path: 'branches', element: <BranchesPage /> },
+          { path: 'review', element: <ReviewPage /> },
           { path: 'pipelines', element: <PipelinesPage /> },
           { path: 'apps', element: <RepoAppsPage /> },
           { path: 'settings', element: <Settings /> },

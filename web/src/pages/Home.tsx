@@ -27,7 +27,7 @@ export default function Home() {
   return (
     <Page>
       <Head title="Repos"><Link to="/new" className={button('primary')}><Plus className="h-3.5 w-3.5" aria-hidden />New repo</Link></Head>
-      <ul className={cn('grid gap-4', data.repos.length > 1 && 'lg:grid-cols-2')}>
+      <ul className={cn('grid grid-cols-1 gap-4', data.repos.length > 1 && 'lg:grid-cols-2')}>
         {data.repos.map((r) => (
           <li key={r.id} className="relative flex flex-col gap-3 rounded-xl border bg-surface p-5 shadow-card transition hover:border-border-strong hover:shadow-card-hover">
             <div className="flex items-baseline justify-between gap-3"><h2 className="truncate text-[15px] font-semibold"><Link to={at(r.name)} className="after:absolute after:inset-0 after:rounded-xl">{r.name}</Link></h2><span className="text-[13px] text-ink-muted">{r.commit && <When t={r.commit.time} />}</span></div>

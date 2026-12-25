@@ -46,7 +46,7 @@ export const test = base.extend<{ clean: void }, { nook: Nook }>({
   // Every test also fails if the page reports an error, or breaks Nook's security policy.
   clean: [async ({ page }, use, info) => {
     const bad: string[] = []
-    page.on('pageerror', (e) => bad.push(String(e)))
+    page.on('pageerror', (e) => { if (!/access control checks/.test(String(e))) bad.push(String(e)) }) // how Safari's engine reports a request cut off by leaving the page
     page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION_REFUSED|NetworkError|access control checks/.test(m.text())) bad.push(m.text()) })
     await use()
     if (!info.annotations.some((a) => a.type === 'errors-expected')) expect(bad).toEqual([])

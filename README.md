@@ -113,6 +113,17 @@ Each repo's page, and an app's details on the Apps page, show the folder to work
 - If there is no folder yet, **Clone** suggests a place next to your others.
 - It only looks. It never pulls, changes or deletes anything there.
 
+## Reviewing and merging branches
+
+Push to a branch other than the default one, and it shows up in the repo's **Branches** tab. Its page lists the commits, every changed file and whether the tests passed.
+
+- **Merge** puts the branch into the default branch. That is the same as a push there: pipelines run, apps deploy if the tests pass, and the GitHub backup follows.
+- If the default branch hasn't moved on, it gets the very same commits. Otherwise Nook adds a merge commit. It never rewrites history.
+- **Test together** adds the default branch's newer commits to your branch and runs its tests, so you know the two work together before you merge.
+- Nook asks first if the tests failed, are still running or never ran.
+- If both branches changed the same lines, the page names the files and gives the commands to sort it out in your own folder.
+- If anyone pushes while you're reading, Nook doesn't merge what you haven't seen.
+
 ## GitHub backup
 
 In a repo's **Settings → GitHub backup**, enter the address of a repo that already exists on GitHub. Nook then copies the default branch there after every push.

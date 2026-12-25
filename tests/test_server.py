@@ -235,6 +235,57 @@ class Server(Harness):
         self.assertIsNone(state())
         self.assertEqual(there(), here())
 
+    def test_review_and_merge(self):
+        flow = "name: Check\non:\n  push:\njobs:\n  t:\n    runs-on: mac\n    steps:\n      - run: test ! -e broken\n"
+        only = "name: Publish\non:\n  push:\n    branches: [main]\njobs:\n  t:\n    runs-on: mac\n    steps:\n      - run: echo out\n"
+        d = self.make("rev", {".nook/workflows/check.yml": flow, ".nook/workflows/publish.yml": only, "a.txt": "1\n"})
+        [self.finished("rev", n) for n in (1, 2)]
+        look = lambda b: api("GET", f"/repos/rev/review?branch={b}")
+        body = lambda x, **more: {"branch": x["branch"], "into": x["into"], "sha": x["sha"], "into_sha": x["into_sha"], **more}
+        self.git("checkout", "-qb", "feat/x", cwd=d)
+        self.push(d, {"b.txt": "b\n"}, "feat/x", "Add b")
+        self.assertEqual(self.finished("rev", 3)["status"], "success")
+        x = look("feat/x")
+        self.assertEqual((x["state"], x["tests"], x["ahead"], x["behind"], x["starts"], x["expected"]), ("ready", "success", 1, 0, ["Check", "Publish"], True))
+        self.assertEqual([(c["subject"], c["run"]["status"]) for c in x["commits"]], [("Add b", "success")])
+        self.assertEqual([f["path"] for f in api("GET", f"/repos/rev/changes?from={x['base']}&to={x['sha']}")["files"]], ["b.txt"])
+        rows = api("GET", "/repos/rev/branches")
+        self.assertEqual([(b["name"], b["ahead"], b["behind"], b["tests"]) for b in rows["items"]], [("feat/x", 1, 0, "success")])
+        # What must be refused
+        for bad in ({**body(x), "sha": None}, {**body(x), "into_sha": "main"}, {**body(x), "into": "feat/x"}, {**body(x), "into": "nope"}, {**body(x), "sha": "0" * 40}):
+            self.assertEqual(api("POST", "/repos/rev/merge", bad, ok=False)[0], 400)
+        self.assertEqual(api("GET", "/repos/rev/review?branch=nope", ok=False)[0], 404)
+        self.assertEqual(api("GET", "/repos/rev/changes?from=--help&to=main", ok=False)[0], 400)
+        # The merge starts what a push to main would
+        done = api("POST", "/repos/rev/merge", body(x, delete=True))
+        self.assertEqual((done["sha"], len(done["runs"])), (x["sha"], 2))
+        self.assertEqual({self.finished("rev", n)["branch"] for n in (4, 5)}, {"main"})
+        self.assertEqual(api("GET", "/repos/rev/branches")["items"], [])
+        # A failing branch says so; conflicts name the files
+        self.push(d, {"broken": "", "a.txt": "mine\n"}, "feat/x", "Break it")
+        self.assertEqual(self.finished("rev", 6)["status"], "failed")
+        self.git("checkout", "-qB", "main", "HEAD~1", cwd=d)
+        self.push(d, {"a.txt": "yours\n"}, "main", "Change a")
+        x = look("feat/x")
+        self.assertEqual((x["state"], x["conflicts"], x["tests"], x["behind"]), ("conflicts", ["a.txt"], "failed", 1))
+        self.assertIn("by hand", api("POST", "/repos/rev/merge", body(x), ok=False)[1])
+        [self.finished("rev", n) for n in (7, 8)]
+        # A branch from before there were pipelines: the page says what merging starts, and can test the two together
+        d = self.make("older", {"a.txt": "1\n"})
+        self.git("checkout", "-qb", "side", cwd=d)
+        self.push(d, {"b.txt": "b\n"}, "side", "Before pipelines")
+        self.git("checkout", "-q", "main", cwd=d)
+        self.push(d, {".nook/workflows/check.yml": flow, ".nook/workflows/publish.yml": only}, "main", "Add pipelines")
+        [self.finished("older", n) for n in (1, 2)]
+        x = api("GET", "/repos/older/review?branch=side")
+        self.assertEqual((x["state"], x["tests"], x["expected"], x["together"], x["starts"]), ("ready", None, False, True, ["Check", "Publish"]))
+        self.assertEqual(len(api("GET", "/repos/older")["branches"]), 2)    # looking adds nothing
+        api("POST", "/repos/older/merge", {"branch": "main", "sha": x["into_sha"], "into": "side", "into_sha": x["sha"]})
+        self.assertEqual((self.finished("older", 3)["branch"], self.finished("older", 3)["status"]), ("side", "success"))
+        x = api("GET", "/repos/older/review?branch=side")
+        self.assertEqual((x["state"], x["tests"], x["behind"], x["together"], [c["subject"] for c in x["commits"]][1:]), ("ready", "success", 0, False, ["Before pipelines"]))
+        self.assertEqual([f["path"] for f in api("GET", f"/repos/older/changes?from={x['base']}&to={x['sha']}")["files"]], ["b.txt"])
+
     def test_folders(self):
         d = self.make("proj", {"a.txt": "1"}, mac=False)
         top = self.tmp / "clones"

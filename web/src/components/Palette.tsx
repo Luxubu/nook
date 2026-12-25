@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Archive, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitCommitHorizontal, Moon, Plus, Search, Settings, Workflow, type LucideIcon } from 'lucide-react'
+import { Activity, Archive, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitBranch, GitCommitHorizontal, Moon, Plus, Search, Settings, Workflow, type LucideIcon } from 'lucide-react'
 import { q } from '../lib/api'
 import { bare, cn } from '../lib/format'
 import { at } from '../lib/links'
@@ -29,7 +29,7 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
   const all = useMemo<Entry[]>(() => {
     const out: Entry[] = []
     for (const r of data?.repos ?? []) out.push({ id: 'r' + r.id, group: 'Repos', label: r.name, note: r.description, icon: FolderGit2, go: at(r.name) })
-    for (const r of data?.repos ?? []) for (const [page, name, icon] of [['/commits', 'Commits', GitCommitHorizontal], ['/pipelines', 'Pipelines', Workflow], ['/settings', 'Settings', Settings]] as const) out.push({ id: r.id + page, group: 'In your repos', label: `${r.name} ${name}`, icon, go: at(r.name, page), more: true })
+    for (const r of data?.repos ?? []) for (const [page, name, icon] of [['/commits', 'Commits', GitCommitHorizontal], ['/branches', 'Branches', GitBranch], ['/pipelines', 'Pipelines', Workflow], ['/settings', 'Settings', Settings]] as const) out.push({ id: r.id + page, group: 'In your repos', label: `${r.name} ${name}`, icon, go: at(r.name, page), more: true })
     for (const w of watch?.items ?? []) {
       if (w.hidden) continue
       const url = w.url ?? (w.state === 'up' && w.ports?.[0] ? `http://localhost:${w.ports[0]}` : null)

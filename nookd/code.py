@@ -72,6 +72,11 @@ def commit(repo, sha, runs):
     return kept[:-1] + b',"runs":' + json.dumps(runs, ensure_ascii=False).encode() + b"}"
 
 
+def changes(repo, a, b):
+    """Everything that differs between two commits."""
+    return _keep("changes", repo, b, a, lambda: {"files": gitops.diff(repo, a, b)})
+
+
 def warm(repo, sha=None):
     """Get a repo's front page ready before anyone opens it."""
     def go():

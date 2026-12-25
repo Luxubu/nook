@@ -16,6 +16,12 @@ export interface Release { id: number; run_id: number; number: number; sha: stri
 export interface AppFull extends AppBrief { releases: Release[] }
 export interface Commit { sha: string; author: string; time: number; subject: string; body: string }
 export interface Branch { name: string; sha: string; time: number; subject: string }
+export interface BranchInfo extends Branch { ahead: number; behind: number; tests: Verdict }
+export type Verdict = 'success' | 'failed' | 'running' | null
+export interface Review {
+  branch: string; sha: string; into: string; into_sha: string; base: string | null; ahead: number; behind: number; state: 'ready' | 'conflicts' | 'merged' | 'unrelated'; conflicts: string[]
+  commits: (Commit & { run: { id: number; status: RunStatus } | null })[]; runs: Run[]; tests: Verdict; expected: boolean; together: boolean; starts: string[]; deploys: string[]
+}
 export interface Backup { url: string; auto: boolean; status: string; error: string | null; sha: string | null; saved: number | null; behind: boolean; target: string }
 export interface RepoBrief { id: number; name: string; description: string; status: 'ready' | 'importing' | 'failed'; run: Run | null; apps: AppBrief[]; commit?: Commit | null }
 export interface Repo {
@@ -116,6 +122,9 @@ export const q = {
     })
   },
   commit: (repo: string, sha: string) => queryOptions({ queryKey: ['commit', repo, sha], queryFn: () => get<Commit & { files: DiffFile[]; runs: Run[] }>(`${base(repo)}/commit/${enc(sha)}`) }),
+  branches: (repo: string) => queryOptions({ queryKey: ['branches', repo], queryFn: () => get<{ into: string; items: BranchInfo[] }>(`${base(repo)}/branches`) }),
+  review: (repo: string, branch: string) => queryOptions({ queryKey: ['review', repo, branch], queryFn: () => get<Review>(`${base(repo)}/review${qs({ branch })}`) }),
+  changes: (repo: string, from: string, to: string) => queryOptions({ queryKey: ['changes', repo, from, to], queryFn: () => get<{ files: DiffFile[] }>(`${base(repo)}/changes${qs({ from, to })}`), staleTime: Infinity }),
   pipelines: (repo: string) => queryOptions({ queryKey: ['pipelines', repo], queryFn: () => get<{ items: Pipeline[]; branch: string; suggestions: Starter[] }>(`${base(repo)}/pipelines`) }),
   secrets: (repo: string) => queryOptions({ queryKey: ['secrets', repo], queryFn: () => get<{ items: { name: string; updated: number }[] }>(`${base(repo)}/secrets`) }),
   backup: (repo: string) => queryOptions({ queryKey: ['backup', repo], queryFn: () => get<{ backup: Backup | null }>(`${base(repo)}/backup`) }),
@@ -153,6 +162,13 @@ export async function ahead(client: QueryClient, href: string) {
   if (part[2] === 'file') return now(q.file(repo, sha, path))
   if (part[2] === 'commits') return now(q.commits(repo, sha, path, at.get('page') ?? ''))
   if (part[2] === 'commit' && part[3]) return now(q.commit(repo, part[3]))
+  if (part[2] === 'branches') return now(q.branches(repo))
+  if (part[2] === 'review') {
+    const o = q.review(repo, at.get('branch') ?? '')
+    await now(o)
+    const d = client.getQueryData(o.queryKey)
+    return d?.ahead && d.base ? now(q.changes(repo, d.base, d.sha)) : undefined
+  }
   if (part[2] === 'pipelines') return Promise.all([now(q.pipelines(repo)), now(q.runs(repo, at.get('page') ?? ''))])
   if (part[2] === 'apps') return now(q.apps(repo))
   if (part[2] === 'settings') return Promise.all([now(q.secrets(repo)), now(q.backup(repo)), now(q.buttons(repo))])

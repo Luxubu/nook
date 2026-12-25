@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { GitBranch, KeyRound, RotateCcw, Trash2 } from 'lucide-react'
-import { api, ApiError, type Backup, enc, q, qs, type Repo } from '../lib/api'
+import { KeyRound, RotateCcw, Trash2 } from 'lucide-react'
+import { api, ApiError, type Backup, enc, q, type Repo } from '../lib/api'
 import { cn } from '../lib/format'
 import { useTitle } from '../components/Layout'
 import { Mark, Sha } from '../components/status'
@@ -26,7 +26,6 @@ function Parts({ r }: { r: Repo }) {
   const patch = async (data: Record<string, unknown>, said: string) => { await api('PATCH', url, data); await again(); toast(said) }
   if (!ready) return error ? <Problem error={error} /> : <Loading />
   const run = (f: () => Promise<unknown>) => (e: React.FormEvent) => { e.preventDefault(); f().catch((x) => toast(x.message, true)) }
-  const others = r.branches.filter((b) => b.name !== r.default_branch)
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <Part title="General">
@@ -58,10 +57,6 @@ function Parts({ r }: { r: Repo }) {
         {Object.entries(own.data!.apps).map(([app, a]) => <List key={app}>{[...(a.start ? [{ name: 'Start', run: a.start }] : []), ...(a.stop ? [{ name: 'Stop', run: a.stop }] : []), ...a.buttons].map((x) => <Row key={x.name}><div className="min-w-0"><span className="font-medium">{x.name}</span> <span className="text-[13px] text-ink-muted">for {app}</span><pre className="mt-1 whitespace-pre-wrap font-mono text-xs text-ink-secondary [overflow-wrap:anywhere]">{x.run.trim()}</pre></div></Row>)}</List>)}
         <Switch on={r.allow_buttons} title="Allow app buttons" set={async (v) => { if (!v || (await ask({ title: 'Allow app buttons?', text: `Buttons that ${r.name}'s code describes will be able to run commands on this Mac as you, when you click them. Only allow this for code you trust.`, yes: 'Allow' }))) await patch({ allow_buttons: v }, v ? 'App buttons are allowed' : 'App buttons are off') }}>Lets these buttons run commands on this Mac, with full access to your files. They run only when you click one, and always as the newest version of {r.default_branch || 'the default branch'} has them.</Switch>
       </Part>
-      {others.length > 0 && <Part title="Branches"><List>{others.map((b) => (
-        <Row key={b.name}><GitBranch className="h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden /><div className="min-w-0 flex-1"><span className="font-medium">{b.name}</span><Sub><span className="truncate">{b.subject}</span><When t={b.time} /></Sub></div>
-          <Act small look="ghost" icon={Trash2} aria-label={`Delete ${b.name}`} act={async () => { if (await ask({ title: `Delete the branch ${b.name}?`, text: 'Commits that are only on this branch will be lost.', yes: 'Delete branch', danger: true })) { await api('DELETE', `${url}/branch${qs({ name: b.name })}`); await again(); toast('Branch deleted') } }}>Delete</Act></Row>
-      ))}</List></Part>}
       <Part title="Delete repo" text="Stops its apps and removes its runs, secrets and logs. The code itself moves to Nook's trash folder.">
         <Act look="danger" icon={Trash2} act={async () => {
           if (!(await ask({ title: `Delete ${r.name}?`, text: "Its apps stop, and its runs, secrets and logs are removed for good. The code moves to Nook's trash folder.", yes: 'Delete repo', danger: true, type: r.name }))) return

@@ -235,11 +235,11 @@ def branches(repo):
     return {k: [dict(b) for b in known[k]] for k in ("branches", "tags")}
 
 
-def delete_branch(repo, name):
+def delete_branch(repo, name, seen=None):
     if name == head(repo):
         raise GitError("The default branch can't be deleted.")
     resolve(repo, f"refs/heads/{name}")
-    run(repo, "update-ref", "-d", f"refs/heads/{name}")
+    run(repo, "update-ref", "-d", f"refs/heads/{name}", *([seen] if seen else []))
 
 
 def clean_path(p):
@@ -320,6 +320,50 @@ def commit(repo, sha):
                "--first-parent", sha)
     info["files"] = parse_diff(out)
     return info
+
+
+def merge_base(repo, a, b):
+    """The newest commit both have, or None if they share no history."""
+    return _kept.get(("base", identity_of(repo), a, b), lambda: text(repo, "merge-base", a, b, check=False).split("\n")[0] or None)
+
+
+def distance(repo, base, sha):
+    """(commits only in sha, commits only in base)."""
+    def ask():
+        behind, ahead = text(repo, "rev-list", "--left-right", "--count", f"{base}...{sha}").split()
+        return int(ahead), int(behind)
+    return _kept.get(("distance", identity_of(repo), base, sha), ask)
+
+
+def commits_between(repo, base, sha, count):
+    return [dict(c) for c in _kept.get(("between", identity_of(repo), base, sha, count),
+                                       lambda: _commits(text(repo, "log", f"--format={FMT}", f"-n{int(count)}", sha, f"^{base}", "--")))]
+
+
+def diff(repo, a, b):
+    return parse_diff(text(repo, "diff-tree", "-r", "-p", "--no-color", "--no-ext-diff", "--no-textconv", "-M", a, b))
+
+
+def try_merge(repo, into, sha):
+    """(the merged files as a tree, []) or (None, the files that conflict). Changes no branch."""
+    def ask():
+        p = subprocess.run([config.GIT, "--git-dir", str(path(repo)), "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", into, sha],
+                           capture_output=True, env=env())
+        names = p.stdout.decode("utf-8", "replace").split("\0")
+        if p.returncode == 0:
+            return names[0].strip(), []
+        if p.returncode == 1:
+            return None, sorted({n for n in names[1:] if n})
+        raise GitError(p.stderr.decode("utf-8", "replace").strip() or "Git couldn't compare these branches.")
+    return _kept.get(("merge", identity_of(repo), into, sha), ask)
+
+
+def preview(repo, into, sha, merged):
+    """A commit with what a merge would give, on no branch, so its files can be read. Same input, same id."""
+    who = dict(GIT_AUTHOR_NAME="Nook", GIT_AUTHOR_EMAIL="nook@localhost", GIT_COMMITTER_NAME="Nook", GIT_COMMITTER_EMAIL="nook@localhost",
+               GIT_AUTHOR_DATE="@0 +0000", GIT_COMMITTER_DATE="@0 +0000")
+    return _kept.get(("preview", identity_of(repo), into, sha),
+                     lambda: text(repo, "commit-tree", merged, "-p", into, "-p", sha, stdin=b"What a merge would give", extra_env=who).strip())
 
 
 def parse_diff(out):
@@ -417,6 +461,33 @@ def write_files(repo, branch, changes, message, expect=None):
         new = text(repo, *args, stdin=message.encode(), extra_env=e).strip()
     run(repo, "update-ref", f"refs/heads/{branch}", new, parent or ZERO)
     return parent or ZERO, new
+
+
+def merge(repo, source, sha, into, into_sha):
+    """Put one branch's commits on another. The ids are what the person looked at: if either moved since, nothing happens.
+    Returns the new commit of the branch that was merged into."""
+    for name, seen in ((source, sha), (into, into_sha)):
+        if try_resolve(repo, f"refs/heads/{name}") != seen:
+            raise GitError(f"The branch {name} changed since you opened this page. Look at it again, then merge.")
+    base = merge_base(repo, into_sha, sha)
+    if base == sha:
+        raise GitError(f"{into} already has everything in {source}.")
+    if base is None:
+        raise GitError("These branches have no history in common, so they can't be merged here.")
+    if base == into_sha:
+        new = sha    # nothing happened on the other side: the same commits, which are already tested
+    else:
+        tree_, conflicts = try_merge(repo, into_sha, sha)
+        if tree_ is None:
+            raise GitError("Both branches changed the same lines, so this has to be merged by hand.")
+        name, email = identity()
+        said = f"Merge branch '{source}'" + ("" if into == head(repo) else f" into {into}")
+        new = text(repo, "commit-tree", tree_, "-p", into_sha, "-p", sha, stdin=said.encode(),
+                   extra_env=dict(GIT_AUTHOR_NAME=name, GIT_AUTHOR_EMAIL=email, GIT_COMMITTER_NAME=name, GIT_COMMITTER_EMAIL=email)).strip()
+    p = subprocess.run([config.GIT, "--git-dir", str(path(repo)), "update-ref", f"refs/heads/{into}", new, into_sha], capture_output=True, env=env())
+    if p.returncode:    # a push arrived in this very moment
+        raise GitError(f"The branch {into} changed since you opened this page. Look at it again, then merge.")
+    return new
 
 
 def checkout(repo, sha, dest):

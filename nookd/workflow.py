@@ -115,7 +115,7 @@ def _triggers(on, warnings):
                 parse_cron(c)
             out["schedule"] = crons
         elif ev == "pull_request":
-            warnings.append("Nook has no pull requests, so the “pull_request” trigger never fires.")
+            warnings.append("Nook has no pull requests, so the “pull_request” trigger never fires. Use “push” to test every branch.")
         else:
             raise WorkflowError(f"The trigger “{ev}” isn't supported. You can use: push, schedule, workflow_dispatch.")
     return out

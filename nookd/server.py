@@ -10,7 +10,7 @@ import subprocess
 import sys
 import threading
 import time
-
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
@@ -268,6 +268,98 @@ def delete_repo(name):
 @api("/repos/{name}/branch", "DELETE")
 def delete_branch(name, query):
     gitops.delete_branch(get_repo(name)["name"], query.get("name", ""))
+
+
+# ---------- reviewing and merging branches ----------
+
+def newest_runs(repo, sha):
+    """The last run of each pipeline for a commit."""
+    seen = {}
+    for r in db.q(RUN + " WHERE u.repo_id=? AND u.sha=? ORDER BY u.id DESC LIMIT 50", repo["id"], sha):
+        seen.setdefault(r["file"], r)
+    return list(seen.values())
+
+
+def verdict(runs):
+    states = {r["status"] for r in runs}
+    return "failed" if states & {"failed", "cancelled"} else "running" if states & {"queued", "running"} else "success" if "success" in states else None
+
+
+@api("/repos/{name}/branches")
+def list_branches(name):
+    repo = get_repo(name)
+    into = gitops.head(repo["name"])
+    base = gitops.try_resolve(repo["name"], f"refs/heads/{into}")
+    rows = [b for b in gitops.branches(repo["name"])["branches"] if b["name"] != into] if base else []
+    with ThreadPoolExecutor(6) as pool:    # only the first time: the answers are kept
+        far = list(pool.map(lambda b: gitops.distance(repo["name"], base, b["sha"]), rows))
+    for b, (ahead, behind) in zip(rows, far):
+        b.update(ahead=ahead, behind=behind, tests=verdict(newest_runs(repo, b["sha"])))
+    return {"into": into, "items": rows}
+
+
+@api("/repos/{name}/review")
+def review(name, query):
+    repo, branch = get_repo(name), query.get("branch", "")
+    r, into = repo["name"], gitops.head(repo["name"])
+    if branch == into:
+        raise ApiError(f"{into} is the branch that others are merged into.")
+    sha = gitops.try_resolve(r, f"refs/heads/{branch}")
+    if not sha:
+        raise ApiError(f"There is no branch called “{branch}”. It may have been merged and deleted.", 404)
+    into_sha = gitops.resolve(r, f"refs/heads/{into}")
+    base, conflicts = gitops.merge_base(r, into_sha, sha), []
+    ahead, behind = gitops.distance(r, into_sha, sha)
+    if base is None:
+        state = "unrelated"
+    elif not ahead:
+        state = "merged"
+    else:
+        merged = True
+        if base != into_sha:
+            merged, conflicts = gitops.try_merge(r, into_sha, sha)
+        state = "ready" if merged else "conflicts"
+    commits = gitops.commits_between(r, into_sha, sha, 100) if ahead else []
+    marks = {x["sha"]: x for x in db.q("SELECT sha,status,id FROM runs WHERE repo_id=? ORDER BY id", repo["id"])} if commits else {}
+    for c in commits:
+        m = marks.get(c["sha"])
+        c["run"] = {"id": m["id"], "status": m["status"]} if m else None
+    runs = newest_runs(repo, sha)
+    # What a push starts depends on the pipeline files in it: the branch's own now, and both sides' together after a merge.
+    on = lambda at, name: [wf for _, wf, err, _ in runner.workflows(repo, at) if not err and workflow.matches_push(wf, name)]
+    expected = bool(on(sha, branch))
+    both = sha if base == into_sha else gitops.preview(r, into_sha, sha, merged) if state == "ready" else None
+    after = on(both, into) if both else []
+    starts = [wf["name"] for wf in after]
+    deploys = [j["deploy"]["name"] or repo["name"] for wf in after for j in wf["jobs"].values() if j["deploy"]]
+    together = bool(both and base != into_sha and on(both, branch))
+    return {"branch": branch, "sha": sha, "into": into, "into_sha": into_sha, "base": base, "ahead": ahead, "behind": behind, "state": state,
+            "conflicts": conflicts[:50], "commits": commits, "runs": runs, "tests": verdict(runs), "expected": expected, "together": together, "starts": starts, "deploys": deploys}
+
+
+@api("/repos/{name}/changes")
+def changes(name, query):
+    repo = get_repo(name)["name"]
+    a, b = (query.get(k, "") for k in ("from", "to"))
+    if not gitops.HEX.fullmatch(a) or not gitops.HEX.fullmatch(b):
+        raise ApiError("That request isn't valid.")
+    return ready_json(code.changes(repo, gitops.resolve(repo, a), gitops.resolve(repo, b)))
+
+
+@api("/repos/{name}/merge", "POST")
+def merge(name, data):
+    repo = get_repo(name)
+    source, into = text_field(data, "branch", "a branch"), text_field(data, "into", "a branch")
+    sha, into_sha = data.get("sha"), data.get("into_sha")
+    if not all(isinstance(x, str) and gitops.HEX.fullmatch(x) for x in (sha, into_sha)) or source == into:
+        raise ApiError("That request isn't valid.")
+    new = gitops.merge(repo["name"], source, sha, into, into_sha)
+    if data.get("delete") is True and source != gitops.head(repo["name"]):
+        try:
+            gitops.delete_branch(repo["name"], source, sha)
+        except gitops.GitError:
+            pass    # something was pushed to it just now, so it stays
+    return {"sha": new, "runs": runner.pushed(repo, into, into_sha, new)}
 
 
 # ---------- folders on this Mac ----------

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { AxeBuilder } from '@axe-core/playwright'
@@ -294,10 +295,75 @@ test('commits and changes @every', async ({ page, nook }) => {
   await expect(page.getByRole('link', { name: 'app.py' })).toBeVisible()
 })
 
+test('review a branch, merge it, and sort out a conflict @every', async ({ page, nook }) => {
+  const { name, dir } = await nook.repo('rev', { ...FILES, [FLOW]: JOB('test ! -e broken') }, { mac: true })
+  const tested = async (branch: string, want: string) => expect.poll(async () => (await nook.api('GET', `/repos/${name}/review?branch=${branch}`)).tests, { timeout: 20000 }).toBe(want)
+  await page.goto(`/r/${name}/branches`)
+  await expect(page.getByRole('heading', { name: 'Everything is in main' })).toBeVisible()
+  // A branch that passes: it appears by itself, and merging starts what a push to main starts
+  nook.git(dir, 'switch', '-qc', 'feat/greet')
+  await nook.push(dir, { 'app.py': 'def hello(name):\n    return "<b>hi</b>"\n', 'new.txt': 'new\n' }, 'Change the greeting', 'feat/greet')
+  await tested('feat/greet', 'success')
+  await expect(page.getByRole('img').or(page.getByText('Tests passed'))).toBeAttached()
+  await shot(page, 'branches')
+  await page.getByRole('link', { name: 'Review feat/greet' }).click()
+  const box = page.getByRole('region', { name: 'Merge' })
+  await expect(box).toContainText('Tests passed. Ready to merge.')
+  await expect(box).toContainText('Merging runs Check on main.')
+  await expect(page.getByText('2 files changed')).toBeVisible()
+  await expect(page.locator('.code').first()).toContainText('<b>hi</b>')
+  await shot(page, `review-${test.info().project.name}`)
+  await box.getByLabel('Delete this branch afterwards').check()
+  await box.getByRole('button', { name: 'Merge into main' }).click()
+  await expect(page).toHaveURL(/\/run\//)
+  await expect(page.getByRole('heading', { name: 'Change the greeting' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Review and merge' })).toHaveCount(0)
+  expect((await nook.api('GET', `/repos/${name}`)).branches.map((b: { name: string }) => b.name)).toEqual(['main'])
+  // A branch that fails asks first, and one that moved on since the page was read isn't merged
+  nook.git(dir, 'switch', '-qc', "it's;odd"); await nook.push(dir, { broken: '', 'app.py': 'mine\n' }, 'Break it', "it's;odd")
+  await tested("it's;odd", 'failed')
+  await page.goto(`/r/${name}?ref=${encodeURIComponent("it's;odd")}`)
+  await page.getByRole('link', { name: 'Review and merge' }).click()
+  await expect(box).toContainText("The tests didn't pass")
+  await box.getByRole('button', { name: 'Merge into main' }).click()
+  await expect(page.getByRole('dialog')).toContainText("Its tests didn't pass, so this could break main.")
+  await shot(page, 'review-failed')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  // The same lines on both sides: the commands on the page work as they are
+  nook.git(dir, 'switch', '-q', 'main'); nook.git(dir, 'merge', '-q', 'feat/greet'); await nook.push(dir, { 'app.py': 'yours\n' }, 'Change it on main')
+  await expect(box).toContainText('changed the same lines')
+  await expect(box.getByRole('listitem')).toHaveText(['app.py'])
+  await shot(page, 'review-conflict')
+  const lines = (await box.locator('code').allTextContents()).filter((t) => t.startsWith('git ')).map((t) => t.replaceAll('origin', 'nook'))
+  expect(lines).toHaveLength(2)
+  const run = (c: string) => { try { return execFileSync('bash', ['-c', c], { cwd: dir, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@e.x' } }).toString() } catch (e) { return String((e as { stdout: Buffer }).stdout) } }
+  expect(run(lines[0])).toContain('CONFLICT')
+  nook.write(dir, { 'app.py': 'both\n' }); nook.git(dir, 'rm', '-q', 'broken'); run(lines[1])
+  await tested("it's;odd", 'success')
+  await expect(box).toContainText('Tests passed. Ready to merge.')
+  await box.getByRole('button', { name: 'Merge into main' }).click()
+  await expect(page).toHaveURL(/\/run\//)
+  // Both moved on without touching the same lines: test them together, then merge
+  nook.git(dir, 'fetch', '-q', 'nook'); nook.git(dir, 'switch', '-qc', 'apart', 'nook/main^2'); await nook.push(dir, { 'apart.txt': 'a' }, 'Apart', 'apart')
+  await tested('apart', 'success')
+  await page.goto(`/r/${name}/review?branch=apart`)
+  await expect(box).toContainText("haven't been tested together")
+  await shot(page, 'review-together')
+  await box.getByRole('button', { name: 'Test together' }).click()
+  await expect(box.getByRole('button', { name: 'Test together' })).toHaveCount(0)
+  await expect(box).toContainText('Tests passed. Ready to merge.')
+  await nook.api('DELETE', `/repos/${name}/branch?name=apart`)
+  await page.goto(`/r/${name}/branches`)
+  await expect(page.getByRole('heading', { name: 'Already in main' })).toBeVisible()
+  await page.getByRole('button', { name: "Delete it's;odd" }).click()
+  await expect(page.getByRole('dialog')).toContainText('nothing is lost')
+  await page.getByRole('button', { name: 'Delete branch' }).click()
+  await expect(page.getByRole('heading', { name: 'Everything is in main' })).toBeVisible()
+})
+
 test('settings @every', async ({ page, nook }) => {
   await nook.repo('stays', FILES) // with no repos left, the home page would be the welcome page
   const { name, dir } = await nook.repo('set', { ...FILES, '.nook/apps.yml': 'apps:\n  thing:\n    buttons:\n      - {name: Do it, run: echo done}\n' })
-  nook.git(dir, 'checkout', '-qb', 'old'); await nook.push(dir, { 'z.txt': 'z' }, 'On old', 'old')
   await page.goto(`/r/${name}/settings`)
   await page.getByLabel('Description').fill('What this is for')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
@@ -318,8 +384,6 @@ test('settings @every', async ({ page, nook }) => {
   await expect(page.getByRole('switch', { name: 'Allow app buttons' })).toBeChecked()
   await page.getByLabel('GitHub address').fill('not an address'); await page.getByRole('button', { name: 'Turn on backup' }).click()
   await expect(page.locator('[role=status] .text-bad')).toBeVisible()
-  await page.getByRole('button', { name: 'Delete old' }).click(); await page.getByRole('button', { name: 'Delete branch' }).click()
-  await expect(page.getByRole('button', { name: 'Delete old' })).toHaveCount(0)
   await page.getByRole('button', { name: `Delete ${name}` }).click()
   await expect(page.getByRole('button', { name: 'Delete repo' })).toBeDisabled()
   await page.getByLabel(/to confirm/).fill(name); await page.getByRole('button', { name: 'Delete repo' }).click()
@@ -434,10 +498,13 @@ test('search by keyboard, and the theme @every', async ({ page, nook }) => {
 })
 
 test('on a phone', async ({ page, nook }) => {
-  const { name } = await nook.repo('small', FILES)
+  const { name, dir } = await nook.repo('small', FILES)
+  await nook.push(dir, { 'c.txt': 'c' }, 'A commit with a message that is much too long to fit on one line of a phone')
+  nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'a/rather/long/way/down/to/a/file.txt': 'x\n'.repeat(3) }, 'A change with quite a long description that has to fit', 'side')
   await page.setViewportSize({ width: 375, height: 760 })
-  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/backup', '/new']) {
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible()
+    expect(await page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => document.documentElement.scrollWidth > innerWidth && e.getBoundingClientRect().right > innerWidth).slice(0, 5).map((e) => e.outerHTML.slice(0, 200))), `${u} fits`).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} fits`).toBe(true)
   }
   await page.goto(`/r/${name}`); await expect(page.locator('.md h1')).toBeVisible(); await shot(page, 'phone')
@@ -460,13 +527,14 @@ test('when Nook stops and starts again', async ({ page, nook }) => {
 })
 
 for (const theme of ['light', 'dark']) test(`everyone can use it: contrast, names and roles, ${theme}`, async ({ page, nook }) => {
-  const { name } = await nook.repo('axe', { ...FILES, [FLOW]: JOB('echo hi; exit 1') }, { mac: true })
+  const { name, dir } = await nook.repo('axe', { ...FILES, [FLOW]: JOB('echo hi; exit 1') }, { mac: true })
   await expect.poll(async () => (await nook.api('GET', `/repos/${name}`)).run?.status, { timeout: 20000 }).toBe('failed')
   const id = (await nook.api('GET', `/repos/${name}`)).run.id, sha = (await nook.api('GET', `/repos/${name}`)).branches[0].sha
+  nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'b.txt': 'b' }, 'On the side', 'side')
   await page.route('**/api/watch', (r) => r.fulfill({ json: WATCH() }))
   const found: string[] = []
   await page.addInitScript((t) => localStorage.setItem('nook-theme', t), theme)
-  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/backup', '/new']) {
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible(); await page.waitForTimeout(350)
     if (u === '/apps') await page.getByRole('button', { name: /^Demo/ }).click()
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()

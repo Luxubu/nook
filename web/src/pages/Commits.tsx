@@ -48,7 +48,6 @@ export function CommitPage() {
   const { data: c, error } = useQuery({ ...q.commit(r.name, sha), refetchInterval: 4000 })
   useTitle(c ? `${c.subject} · ${r.name}` : r.name)
   if (!c) return error ? <Problem error={error} /> : <Loading rows={10} />
-  const adds = c.files.reduce((n, f) => n + f.adds, 0), dels = c.files.reduce((n, f) => n + f.dels, 0)
   return (
     <>
       <div className="space-y-2">
@@ -57,14 +56,22 @@ export function CommitPage() {
         <Sub><span>{c.author}</span><When t={c.time} /><Mono>{c.sha.slice(0, 12)}</Mono><Link className="quiet" to={at(r.name, '', { ref: c.sha })}>Browse code at this point</Link></Sub>
       </div>
       {c.runs.length > 0 && <Card><ul>{c.runs.map((x) => <RunRow key={x.id} r={x} repo={false} />)}</ul></Card>}
-      <p className="font-medium">{plural(c.files.length, 'file')} changed <span className="text-ok">+{adds}</span> <span className="text-bad">−{dels}</span></p>
-      {c.files.map((f) => <Diff key={c.sha + f.path} f={f} />)}
+      <Changes files={c.files} id={c.sha} />
+    </>
+  )
+}
+export function Changes({ files, id }: { files: DiffFile[]; id: string }) {
+  const adds = files.reduce((n, f) => n + f.adds, 0), dels = files.reduce((n, f) => n + f.dels, 0)
+  return (
+    <>
+      <p className="font-medium">{plural(files.length, 'file')} changed <span className="text-ok">+{adds}</span> <span className="text-bad">−{dels}</span></p>
+      {files.map((f) => <Diff key={id + f.path} f={f} start={files.length <= 40} />)}
     </>
   )
 }
 // Drawn once: the numbers and the text are single blocks, so a long change stays quick.
-const Diff = memo(({ f }: { f: DiffFile }) => {
-  const [on, setOn] = useState(true)
+const Diff = memo(({ f, start }: { f: DiffFile; start: boolean }) => {
+  const [on, setOn] = useState(start) // with very many files, open the ones you want
   return (
     <Card>
       <button type="button" aria-expanded={on} onClick={() => setOn(!on)} className={cn('flex w-full items-center gap-2.5 bg-surface-subtle px-4 py-2.5 text-left focus-visible:ring-inset', on && 'border-b')}>

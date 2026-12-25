@@ -102,6 +102,70 @@ class Fresh(unittest.TestCase):
             gitops.write_files("r", "main", {"nope.txt": None}, "nothing there")
         self.git("fsck", "--strict")
 
+    def branch(self, name, at):
+        self.git("update-ref", f"refs/heads/{name}", at)
+
+    def tip(self, name="main"):
+        return gitops.try_resolve("r", f"refs/heads/{name}")
+
+    def merge(self, name, sha=None, into_sha=None):
+        return gitops.merge("r", name, sha or self.tip(name), "main", into_sha or self.tip())
+
+    def test_merge(self):
+        base = self.save("1\n2\n3\n4\n5\n6\n7\n8\n9\n")
+        # Only the branch moved on: main gets the very same commits.
+        self.branch("ahead", base)
+        a = self.save("new", "ahead", "b.txt")
+        self.assertEqual(gitops.distance("r", base, a), (1, 0))
+        self.assertEqual(self.merge("ahead"), a)
+        self.assertEqual(self.tip(), a)
+        with self.assertRaisesRegex(gitops.GitError, "already has everything"):
+            self.merge("ahead")
+        # Both moved on, in different places of the same file.
+        self.branch("both", base)
+        b = self.save("one\n2\n3\n4\n5\n6\n7\n8\n9\n", "both")
+        m = self.save("1\n2\n3\n4\n5\n6\n7\n8\nnine\n")
+        self.assertEqual(gitops.distance("r", m, b), (1, 2))
+        self.assertEqual([c["sha"] for c in gitops.commits_between("r", m, b, 9)], [b])
+        self.assertEqual([(f["path"], f["adds"], f["dels"]) for f in gitops.diff("r", gitops.merge_base("r", m, b), b)], [("a.txt", 1, 1)])
+        new = self.merge("both")
+        self.assertEqual(gitops.blob("r", "main", "a.txt"), b"one\n2\n3\n4\n5\n6\n7\n8\nnine\n")
+        self.assertEqual(gitops.blob("r", "main", "b.txt"), b"new")
+        self.assertEqual(self.git("rev-list", "--parents", "-n1", new).split(), [new, m, b])
+        self.assertEqual(self.git("log", "-1", "--format=%s", new), "Merge branch 'both'")
+        self.git("fsck", "--strict")
+
+    def test_merge_that_must_not_happen(self):
+        base = self.save("start\n")
+        self.branch("side", base)
+        s, m = self.save("theirs\n", "side"), self.save("ours\n")
+        self.save("x", "main", "é \"q\".txt")
+        m = self.tip()
+        self.assertEqual(gitops.try_merge("r", m, s), (None, ["a.txt"]))
+        with self.assertRaisesRegex(gitops.GitError, "by hand"):
+            self.merge("side")
+        # A file deleted on one side and changed on the other
+        self.branch("gone", base)
+        gitops.write_files("r", "gone", {"a.txt": None, "z": b"z"}, "gone")
+        self.assertEqual(gitops.try_merge("r", m, self.tip("gone")), (None, ["a.txt"]))
+        # Someone pushed since the page was opened, to either side
+        self.branch("late", base)
+        seen = self.save("l", "late", "l.txt")
+        self.save("l2", "late", "l.txt")
+        with self.assertRaisesRegex(gitops.GitError, "late changed since"):
+            self.merge("late", sha=seen)
+        with self.assertRaisesRegex(gitops.GitError, "main changed since"):
+            self.merge("late", into_sha=base)
+        # No history in common
+        tree = self.git("rev-parse", f"{base}^{{tree}}")
+        self.branch("alien", self.git("commit-tree", tree, "-m", "alien"))
+        with self.assertRaisesRegex(gitops.GitError, "no history in common"):
+            self.merge("alien")
+        self.assertEqual(self.tip(), m)    # after all that, main never moved
+        with self.assertRaises(gitops.GitError):
+            gitops.delete_branch("r", "late", seen)
+        self.assertTrue(self.tip("late"))
+
     def test_answers_are_not_shared(self):
         """A caller that changes its copy doesn't change anyone else's."""
         sha = self.save("one")
