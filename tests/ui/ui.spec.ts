@@ -16,6 +16,7 @@ const FILES = {
 }
 const JOB = (run: string) => `name: Check\non:\n  push:\n  workflow_dispatch:\njobs:\n  test:\n    runs-on: mac\n    steps:\n      - name: Say it\n        run: |\n${run.split('\n').map((l) => '          ' + l).join('\n')}\n`
 const FLOW = '.nook/workflows/check.yml'
+const opened = (dir: string) => () => { try { return readFileSync(`${dir}/opened`, 'utf8') } catch { return '' } } // what Nook asked macOS to open; there is no file before the first time
 
 test('first visit, then a new repo that fills itself when code arrives @every', async ({ page, nook }) => {
   await page.route('**/api/overview', (r) => r.fulfill({ json: { repos: [], runs: [], apps: [] } }))
@@ -66,7 +67,8 @@ test('the folder to work in, and old copies @every', async ({ page, nook }) => {
   const line = page.getByRole('group', { name: 'Folder on this Mac' })
   // Choosing where Nook looks
   await expect(line).toContainText('No folder on this Mac yet')
-  await line.getByRole('button', { name: 'Folder settings' }).click()
+  const more = line.getByRole('button', { name: 'More for this folder' })
+  await more.click(); await page.getByRole('menuitem', { name: 'Folder settings' }).click()
   await page.getByLabel('Where your projects are').fill('/nowhere')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('alert')).toContainText('There is no folder called /nowhere')
@@ -83,6 +85,20 @@ test('the folder to work in, and old copies @every', async ({ page, nook }) => {
   await page.getByRole('button', { name: 'Open', exact: true }).click()
   await line.getByRole('button', { name: 'Open in Zed' }).click()
   await expect.poll(() => readFileSync(`${nook.dir}/opened`, 'utf8').split(`Zed.app\t${dir}\n`).length).toBe(3)
+  // The menu: by keyboard, closed by Escape and by a click elsewhere, and closed by its own button
+  await more.focus(); await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitem', { name: 'Copy path' })).toBeFocused()
+  await shot(page, 'folder-menu')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Show in Finder' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menuitem')).toHaveCount(0)
+  await more.click(); await more.click()
+  await expect(page.getByRole('menuitem')).toHaveCount(0)
+  await more.click(); await page.getByRole('heading', { name, level: 1 }).click()
+  await expect(page.getByRole('menuitem')).toHaveCount(0)
+  await more.click(); await page.getByRole('menuitem', { name: 'Show in Finder' }).click()
+  await expect.poll(opened(nook.dir)).toContain(`-R\t${dir}\n`)
   // Old copies
   await line.getByRole('button', { name: '1 old or separate copy' }).click()
   await expect(page.getByRole('dialog')).toContainText(`Pushes to github.com/me/${name}`)
@@ -95,6 +111,70 @@ test('the folder to work in, and old copies @every', async ({ page, nook }) => {
   await page.setViewportSize({ width: 390, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await shot(page, 'folder-phone')
+})
+
+test('what needs attention, and every pipeline on the card @every', async ({ page, nook }) => {
+  const flow = (n: string, run: string) => JOB(run).replace('name: Check', `name: ${n}`)
+  const { name, dir } = await nook.repo('watchful', { '.nook/workflows/a.yml': flow('Full', 'echo "FAIL adds up"; echo "3 passed, 1 failed"; exit 1'), '.nook/workflows/b.yml': flow('Small', 'echo "27 passed, 0 failed, 2 skipped"') }, { mac: true })
+  await page.goto('/')
+  const need = page.getByRole('region', { name: 'Needs attention' }), row = need.getByRole('listitem').filter({ hasText: `Full failed in ${name}` })
+  await expect(row).toBeVisible({ timeout: 20000 })
+  await expect(need).toContainText('No full backup yet')
+  const card = page.getByRole('main').getByRole('list', { name: 'Pipelines' }).filter({ hasText: 'Full' }).first()
+  await expect(card).toContainText('FailedFull'); await expect(card).toContainText('PassedSmall')
+  await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: `Failed ${name}` })).toBeVisible()
+  await shot(page, 'attention')
+  await row.getByRole('link', { name: /See why/ }).click()
+  const got = page.getByRole('region', { name: 'Test results' })
+  await expect(got).toContainText('1 failed, 3 passed')
+  await expect(got.getByRole('list', { name: 'Failed tests' })).toHaveText('adds up')
+  await shot(page, 'results-failed')
+  await page.goto(`/r/${name}`)
+  await page.getByRole('main').getByRole('link', { name: /Small/ }).click()
+  await expect(page.getByRole('region', { name: 'Test results' })).toContainText('27 passed, 0 failed, 2 skipped')
+  // Unpushed work opens its folder
+  await nook.api('PUT', '/folders', { roots: [nook.dir] }); nook.write(dir, { 'new.txt': 'x' })
+  await page.goto('/')
+  const mine = need.getByRole('listitem').filter({ hasText: `${name} has work you haven't pushed` })
+  await expect(mine).toContainText('main · 1 change not committed')
+  await mine.getByRole('button', { name: /Open folder/ }).click()
+  await expect.poll(opened(nook.dir)).toContain(`-R\t${dir}\n`)
+  await page.setViewportSize({ width: 390, height: 800 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await shot(page, 'attention-phone')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  // Nothing to do
+  await page.route('**/api/attention', (r) => r.fulfill({ json: { items: [], ready: true } }))
+  await expect(page.getByText('All good.')).toBeVisible({ timeout: 8000 })
+  await expect(need).toHaveCount(0)
+  await shot(page, 'all-good')
+  await nook.api('DELETE', `/repos/${name}`)
+})
+
+test('an answer that is cut off changes nothing on the page', async ({ page, nook }) => {
+  const { name } = await nook.repo('kept', FILES)
+  await page.goto('/')
+  const card = page.getByRole('main').getByRole('heading', { name })
+  await expect(card).toBeVisible()
+  let cut = 0
+  await page.route(/\/api\/(overview|attention|status)$/, (r) => { cut++; return r.fulfill({ contentType: 'application/json', body: '{"repos": [{"na' }) })
+  await expect.poll(() => cut, { timeout: 9000 }).toBeGreaterThan(2)
+  await expect(card).toBeVisible()
+})
+
+test('many jobs and many failed tests in one run', async ({ page }) => {
+  const step = { id: 1, name: 'cargo test', status: 'failed', started: 1, finished: 2 }, job = (o: object) => ({ key: 'a', needs: [], status: 'failed', started: 1, finished: 2, where: 'rust', port: null, steps: [step], broke: 'cargo test', ...o })
+  await page.route('**/api/runs/7', (r) => r.fulfill({ json: { id: 7, number: 1, file: 'a.yml', name: 'Test', event: 'push', branch: 'main', sha: 'c'.repeat(40), message: 'A change', status: 'failed', error: null, created: 1, started: 1, finished: 2, repo: 'none', jobs: [
+    job({ id: 1, key: 'new', name: 'Newest Rust', tests: { passed: 1841, failed: 25, skipped: 0, names: Array.from({ length: 25 }, (_, i) => `part::check_${i}`) } }),
+    job({ id: 2, key: 'old', name: 'Oldest Rust', broke: 'Clippy', tests: { passed: 1866, failed: 0, skipped: 3, names: [] } })] } }))
+  await page.route('**/api/steps/1/log*', (r) => r.fulfill({ json: { text: 'x\n', offset: 2, done: true } }))
+  await page.goto('/run/7')
+  const got = page.getByRole('region', { name: 'Test results' })
+  await expect(got).toContainText('25 failed, 1,841 passed'); await expect(got).toContainText('and 15 more in the log below')
+  await expect(got).toContainText('“Clippy” failed for another reason')
+  await got.getByRole('button', { name: 'Oldest Rust' }).click()
+  await expect(page.getByRole('main').getByRole('heading', { name: 'Oldest Rust' })).toBeVisible()
+  await shot(page, 'results-many')
 })
 
 test('looking at code @every', async ({ page, nook }) => {
@@ -365,6 +445,13 @@ test('settings @every', async ({ page, nook }) => {
   await nook.repo('stays', FILES) // with no repos left, the home page would be the welcome page
   const { name, dir } = await nook.repo('set', { ...FILES, '.nook/apps.yml': 'apps:\n  thing:\n    buttons:\n      - {name: Do it, run: echo done}\n' })
   await page.goto(`/r/${name}/settings`)
+  const jump = page.getByRole('navigation', { name: 'Settings' })
+  await expect(jump.getByRole('link')).toHaveText(['General', 'Secrets', 'GitHub backup', 'Mac jobs', 'App buttons', 'Delete repo'])
+  for (const [link, id] of [['App buttons', 'buttons'], ['Secrets', 'secrets'], ['Secrets', 'secrets']]) {
+    await jump.getByRole('link', { name: link }).click()
+    await expect(page.locator(`#${id}`).getByRole('heading')).toBeInViewport()
+  }
+  await shot(page, 'settings')
   await page.getByLabel('Description').fill('What this is for')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('What this is for')).toBeVisible()
@@ -456,6 +543,18 @@ test('Docker apps: every control asks for the right thing', async ({ page }) => 
   await expect(page.getByRole('button', { name: /^shy/ })).toHaveCount(0)
   await page.getByRole('button', { name: 'Show 1 hidden' }).click()
   await expect(page.getByRole('button', { name: /^shy/ })).toBeVisible()
+  // Putting away what is off
+  Object.assign(w.items[2], { state: 'up', note: null })
+  await expect(page.getByText('Nothing is down')).toBeVisible()
+  const put: unknown[] = []
+  await page.route('**/api/watch', (r) => { if (r.request().method() === 'PATCH') { put.push(r.request().postDataJSON()); w.items[3].hidden = true; return r.fulfill({ json: { ok: true } }) } return r.fulfill({ json: w }) })
+  await page.getByRole('button', { name: 'Hide old' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Nothing is deleted')
+  await page.getByRole('dialog').getByRole('button', { name: 'Hide' }).click()
+  await expect.poll(() => put).toEqual([{ key: 'compose:old', hidden: true }])
+  await page.getByRole('button', { name: 'Leave out 2 hidden' }).click()
+  await expect(page.getByRole('button', { name: /^Not running/ })).toHaveCount(0)
+  await expect(page.getByText('Everything is running')).toBeVisible()
 })
 
 test('background programs and ones opened when needed', async ({ page }) => {
@@ -560,8 +659,8 @@ test('when Nook stops and starts again', async ({ page, nook }) => {
 
 for (const theme of ['light', 'dark']) test(`everyone can use it: contrast, names and roles, ${theme}`, async ({ page, nook }) => {
   const { name, dir } = await nook.repo('axe', { ...FILES, [FLOW]: JOB('echo hi; exit 1') }, { mac: true })
-  await expect.poll(async () => (await nook.api('GET', `/repos/${name}`)).run?.status, { timeout: 20000 }).toBe('failed')
-  const id = (await nook.api('GET', `/repos/${name}`)).run.id, sha = (await nook.api('GET', `/repos/${name}`)).branches[0].sha
+  await expect.poll(async () => (await nook.api('GET', `/repos/${name}`)).tests, { timeout: 20000 }).toBe('failed')
+  const id = (await nook.api('GET', `/repos/${name}`)).runs[0].id, sha = (await nook.api('GET', `/repos/${name}`)).branches[0].sha
   nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'b.txt': 'b' }, 'On the side', 'side')
   await page.route('**/api/watch', (r) => r.fulfill({ json: WATCH() }))
   const found: string[] = []

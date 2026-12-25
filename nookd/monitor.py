@@ -494,6 +494,13 @@ def overview():
             "events": db.q("SELECT id,at,name,state,note FROM events ORDER BY id DESC LIMIT 12")}
 
 
+def down_now():
+    """[(name, what is wrong)] of what is down, for the home page."""
+    with _lock:
+        names = {k: v["name"] for k, v in _now.items()}
+    return [(w["title"] or names.get(w["key"], "An app"), w["note"]) for w in db.q("SELECT key,title,note FROM watch WHERE state='down' AND hidden=0 ORDER BY since")]
+
+
 def down():
     return db.one("SELECT COUNT(*) n FROM watch WHERE state='down' AND hidden=0")["n"]
 

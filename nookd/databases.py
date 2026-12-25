@@ -27,7 +27,19 @@ def _run(args, stdin=None, stdout=subprocess.PIPE, what="Docker didn't answer.")
 
 def _inspect():
     ids = _run(["ps", "-aq", "--no-trunc"], what="Docker isn't running.").decode().split()
-    return json.loads(_run(["inspect", *ids])) if ids else []
+    if not ids:
+        return []
+    try:
+        return json.loads(_run(["inspect", *ids]))
+    except DatabaseError:   # one went away since it was listed, such as a pipeline's: ask for the others one by one
+        out = []
+        for i in ids:
+            try:
+                out += json.loads(_run(["inspect", i]))
+            except DatabaseError as e:
+                if "no such object" not in str(e).lower():
+                    raise
+        return out
 
 
 def find():

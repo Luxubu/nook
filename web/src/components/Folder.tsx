@@ -1,15 +1,16 @@
 // Where a repo's code is on this Mac, so nobody works in an old copy by mistake.
 import { useState } from 'react'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Code2, FolderGit2, FolderSearch, Settings2, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Code2, Copy, FolderGit2, Folders as Copies, FolderSearch, Settings2, TriangleAlert } from 'lucide-react'
 import { api, type LocalFolder, type LocalFolders, q, type Repo } from '../lib/api'
 import { cn, plural } from '../lib/format'
-import { Act, Button, Choice, CopyButton, CopyLine, field, FormSheet, H2, Mono, Notice, open, Row, Sheet, toast } from './ui'
+import { Act, Button, Choice, copy, CopyButton, CopyLine, field, FormSheet, H2, Mono, More, Notice, open, Row, Sheet, toast } from './ui'
 
 const EDITOR: Record<string, string> = { 'Visual Studio Code': 'VS Code' }
 const again = (c: QueryClient) => c.invalidateQueries({ queryKey: ['folders'] })
 const show = (path: string, where: 'finder' | 'editor') => api('POST', '/folders/open', { path, in: where })
 
+const FINE = 'Up to date with Nook'
 /** What is different between a folder and Nook, in words. */
 function news(f: LocalFolder): [string, boolean] {
   const out = [
@@ -21,39 +22,42 @@ function news(f: LocalFolder): [string, boolean] {
   if (out.length) return [out.join(' · '), !!f.behind]
   if (f.changed == null) return ["Nook can't read this folder", true]
   if (!f.branch) return ['Not on a branch', true]
-  return f.ahead === 0 && f.behind === 0 ? ['Up to date with Nook', false] : ['No changes to commit', false]
+  return f.ahead === 0 && f.behind === 0 ? [FINE, false] : ['No changes to commit', false]
 }
 
-function Open({ path, d }: { path: string; d: LocalFolders }) {
+function Open({ path, d, finder = true }: { path: string; d: LocalFolders; finder?: boolean }) {
   const client = useQueryClient()
   return (
-    <span className="flex flex-shrink-0 gap-1">
+    <span className="flex flex-shrink-0 gap-1 empty:hidden">
       {d.editors.length > 0 && <Act small icon={Code2} act={async () => {
         if (!d.editor && !(await open<boolean>((close) => <PickEditor d={d} close={close} client={client} />))) return
         await show(path, 'editor')
       }}>{d.editor ? `Open in ${EDITOR[d.editor] ?? d.editor}` : 'Open in editor'}</Act>}
-      <Act small look="ghost" icon={FolderSearch} act={() => show(path, 'finder')}>Show in Finder</Act>
+      {finder && <Act small look="ghost" icon={FolderSearch} act={() => show(path, 'finder')}>Show in Finder</Act>}
     </span>
   )
 }
 const Where = ({ f }: { f: { path: string; shown: string } }) => <span className="flex min-w-0 items-center"><Mono className="min-w-0 text-ink [overflow-wrap:anywhere]">{f.shown}</Mono><CopyButton text={f.path} label="Copy path" /></span>
 const PushesElsewhere = ({ f }: { f: LocalFolder }) => f.direct ? null : <span className="font-medium text-warn">{f.to ? `git push goes to ${f.to} here. ` : ''}Use git push {f.remote}</span>
 
-/** One line: the folder to work in, whether it's up to date, and a warning about other copies. */
+/** One line: the folder to work in, whether it's up to date, and a warning about other copies. The rest is in its menu. */
 export function FolderLine({ repo, className }: { repo: string; className?: string }) {
   const { data: d } = useQuery({ ...q.folders(repo), refetchInterval: 5000 })
   if (!d) return <div className={cn('h-7', className)} />
-  const f = d.folders[0], [text, warn] = f ? news(f) : ['', false], more = d.folders.length - 1
+  const f = d.folders[0], [text, warn] = f ? news(f) : ['', false], more = d.folders.length - 1, fine = !!f && text === FINE
   const details = () => open((close) => <Folders repo={repo} close={() => close()} />, 'max-w-2xl')
   return (
     <div role="group" aria-label="Folder on this Mac" className={cn('flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-muted', className)}>
-      <span className="flex min-w-0 items-center gap-1.5"><FolderGit2 className="h-4 w-4 flex-shrink-0" aria-hidden />{f ? <><span className="sr-only">Work in</span><Where f={f} /></> : <span>{d.others.length ? 'No folder here pushes to Nook yet' : 'No folder on this Mac yet'}</span>}</span>
-      {f && <span className={cn(warn && 'font-medium text-warn')}>{f.branch && <><Mono>{f.branch}</Mono> · </>}{text}</span>}
+      <span className="flex min-w-0 items-center gap-1.5"><FolderGit2 className="h-4 w-4 flex-shrink-0" aria-hidden />{f ? <><span className="sr-only">Work in</span><Mono className="min-w-0 text-ink [overflow-wrap:anywhere]">{f.shown}</Mono></> : <span>{d.others.length ? 'No folder here pushes to Nook yet' : 'No folder on this Mac yet'}</span>}</span>
+      {f && <span title={fine ? FINE : undefined} className={cn(warn && 'font-medium text-warn')}>{f.branch && <Mono>{f.branch}</Mono>}{fine ? <><CheckCircle2 className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-ok" aria-hidden /><span className="sr-only">: {text}</span></> : <>{f.branch && ' · '}{text}</>}</span>}
       {f && <PushesElsewhere f={f} />}
-      {f && <Open path={f.path} d={d} />}
-      {more > 0 && <Button small look="ghost" onClick={details}>{plural(more, 'more folder')}</Button>}
+      {f && <Open path={f.path} d={d} finder={false} />}
       {d.others.length > 0 && <Button small look="ghost" className="text-warn hover:text-warn" icon={TriangleAlert} onClick={details}>{plural(d.others.length, 'old or separate copy', 'old or separate copies')}</Button>}
-      <Button small look="ghost" icon={Settings2} aria-label="Folder settings" title="Folder settings" className="px-1.5" onClick={() => settings(d)} />
+      <More label="More for this folder" items={[
+        ...(f ? [{ label: 'Copy path', icon: Copy, act: () => copy(f.path) }, { label: 'Show in Finder', icon: FolderSearch, act: () => show(f.path, 'finder') }] : []),
+        ...(more > 0 ? [{ label: `See ${plural(more, 'more folder')}`, icon: Copies, act: details }] : []),
+        { label: 'Folder settings', icon: Settings2, act: () => settings(d) },
+      ]} />
     </div>
   )
 }

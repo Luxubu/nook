@@ -17,14 +17,14 @@ def main():
     from tests.test_watch import Watch
     names = [f"{c.__module__}.{c.__name__}.{n}" for c in (Server, Watch, Full) for n in unittest.TestLoader().getTestCaseNames(c)]
     names.sort(key=lambda n: "deploy" not in n and "docker" not in n)  # the slow ones first
-    groups = ["tests.test_workflow", "tests.test_gitops"] + names
+    groups = ["tests.test_workflow", "tests.test_gitops", "tests.test_results", "tests.test_databases"] + names
     began = time.time()
 
     def go(item):
         i, target = item
         t = time.time()
         p = subprocess.run([sys.executable, "-m", "unittest", target], cwd=ROOT, capture_output=True, text=True,
-                           env={**os.environ, "NOOK_TEST_PORT": str(4700 + i * 10)})
+                           env={**os.environ, "NOOK_TEST_PORT": str(4700 + i * 5)})
         print(f"{'ok  ' if not p.returncode else 'FAIL'} {time.time() - t:5.1f}s  {target.split('.')[-1]}", flush=True)
         return p.returncode, target, p.stderr
     with ThreadPoolExecutor(5) as pool:

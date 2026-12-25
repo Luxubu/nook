@@ -1,6 +1,6 @@
 // The basic pieces: buttons, cards, fields, dialogs, messages.
 import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { Check, Copy, ExternalLink, Loader2, X, type LucideIcon } from 'lucide-react'
+import { Check, Copy, Ellipsis, ExternalLink, Loader2, X, type LucideIcon } from 'lucide-react'
 import { says } from '../lib/api'
 import { ago, cn } from '../lib/format'
 
@@ -43,6 +43,50 @@ export function Act({ act, icon: Icon, children, ...p }: Omit<ButtonProps, 'onCl
       setBusy(true)
       try { await act() } catch (e) { toast(says(e), true) } finally { if (here.current) setBusy(false) }
     }}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}{children}</Button>
+  )
+}
+
+// ---------- a small menu ----------
+export interface MenuItem { label: string; icon?: LucideIcon; act: () => unknown }
+/** What isn't needed often. In the browser's top layer, so nothing around it can cut it off. */
+export function More({ label, items }: { label: string; items: MenuItem[] }) {
+  const id = useId(), button = useRef<HTMLButtonElement>(null), box = useRef<HTMLDivElement>(null), [on, setOn] = useState(false)
+  useEffect(() => { // React 18 doesn't know about popovers, so their event is listened to here
+    const me = box.current!, toggled = (e: Event) => {
+      const open = (e as ToggleEvent).newState === 'open'
+      setOn(open)
+      if (!open) return
+      const at = button.current!.getBoundingClientRect(), h = me.offsetHeight
+      me.style.left = `${Math.max(8, Math.min(at.left, innerWidth - me.offsetWidth - 8))}px`
+      me.style.top = `${at.bottom + 4 + h > innerHeight && at.top > h + 8 ? at.top - h - 4 : at.bottom + 4}px`
+      all()[0]?.focus({ preventScroll: true })
+    }
+    me.addEventListener('toggle', toggled)
+    return () => me.removeEventListener('toggle', toggled)
+  }, [])
+  useEffect(() => {
+    if (!on) return
+    const hide = () => box.current?.hidePopover()
+    window.addEventListener('scroll', hide, { passive: true }); window.addEventListener('resize', hide)
+    return () => { window.removeEventListener('scroll', hide); window.removeEventListener('resize', hide) }
+  }, [on])
+  const all = () => [...box.current!.querySelectorAll<HTMLElement>('[role=menuitem]')]
+  return (
+    <>
+      <Button ref={button} small look="ghost" className="px-1.5" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={on} {...{ popovertarget: id }}><Ellipsis className="h-4 w-4" aria-hidden /></Button>
+      <div ref={box} id={id} {...{ popover: 'auto' }} className="fixed inset-auto m-0 w-60 rounded-xl border bg-surface p-1 text-ink shadow-modal"
+        onKeyDown={(e) => {
+          const list = all(), i = list.indexOf(document.activeElement as HTMLElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key]
+          if (e.key === 'Tab') return box.current!.hidePopover()
+          if (to === undefined) return
+          e.preventDefault(); list.at(to % list.length)?.focus()
+        }}>
+        <div role="menu" aria-label={label}>{items.map(({ label: t, icon: Icon, act }) => (
+          <button key={t} type="button" role="menuitem" tabIndex={-1} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink focus:bg-surface-muted focus:text-ink focus-visible:ring-0"
+            onClick={async () => { box.current!.hidePopover(); try { await act() } catch (e) { toast(says(e), true) } }}>{Icon && <Icon className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{t}</button>
+        ))}</div>
+      </div>
+    </>
   )
 }
 
@@ -134,6 +178,7 @@ export function Switch({ on, set, title, children }: { on: boolean; set: (v: boo
 export function CopyLine({ text }: { text: string }) {
   return <div className="flex items-center gap-2 rounded-lg border bg-surface-subtle py-1.5 pl-3 pr-1.5"><code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[12.5px]">{text}</code><CopyButton text={text} /></div>
 }
+export const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast("Your browser didn't allow copying.", true))
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false)
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 1600); return () => clearTimeout(t) }, [done])

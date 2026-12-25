@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, ChevronRight, GitBranch, Play, Plus, RotateCcw, Square, Workflow } from 'lucide-react'
-import { api, enc, type Job, type Pipeline, q, type RunFull, type Step } from '../lib/api'
+import { api, enc, type Job, type Pipeline, q, type RunFull, type Step, type Tests } from '../lib/api'
 import { at } from '../lib/links'
 import { cn } from '../lib/format'
 import { useTitle } from '../components/Layout'
 import { EVENT, Graph, Mark, over, RunBadge, RunRow, Sha, StepLog, Took } from '../components/status'
-import { Act, button, Card, Empty, H2, Head, Loading, Notice, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
+import { Act, button, Card, Empty, H2, Head, Loading, Mono, Notice, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
 import { Pager } from './Commits'
 import { useRepo } from './Repo'
 
@@ -79,6 +79,7 @@ function OneRun({ id }: { id: string }) {
         <div className="flex flex-wrap items-center gap-3"><RunBadge s={run.status} /><Sub><span>{EVENT[run.event]}</span><span><GitBranch className="mr-1 inline h-3 w-3" aria-hidden />{run.branch}</span><Sha repo={run.repo} sha={run.sha} />{side && <Link className="link" to={at(run.repo, '/review', { branch: run.branch })}>Review and merge</Link>}<When t={run.created} />{run.started && <Took from={run.started} to={run.finished} />}</Sub></div>
       </div>
       {run.error && <Notice tone="bad">{run.error}</Notice>}
+      <Results jobs={run.jobs} pick={pick} />
       {run.jobs.length > 1 && <Graph jobs={run.jobs} picked={job?.id} pick={pick} />}
       {job && <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3"><H2 className="flex items-center gap-2"><Mark s={job.status} />{job.name}</H2><div className="flex items-center gap-3 text-[13px] text-ink-muted">{job.where}{job.port && job.status === 'success' && <Out href={`http://localhost:${job.port}`}>Open app</Out>}</div></div>
@@ -87,6 +88,28 @@ function OneRun({ id }: { id: string }) {
     </Page>
   )
 }
+/** The totals of each job's tests, and the names of those that failed. */
+function Results({ jobs, pick }: { jobs: Job[]; pick: (id: number) => void }) {
+  const list = jobs.filter((j): j is Job & { tests: Tests } => !!j.tests)
+  if (!list.length) return null
+  return (
+    <Card aria-label="Test results"><ul>{list.map((j) => {
+      const { passed, failed, skipped, names } = j.tests, rest = Math.max(0, failed - Math.min(names.length, SHOWN))
+      return (
+        <li key={j.id} className="space-y-2 px-4 py-3 [&:not(:first-child)]:border-t">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Mark s={failed ? 'failed' : 'success'} label={failed ? 'Some tests failed' : 'All tests passed'} />
+            <p className="text-[15px] font-semibold tabular-nums">{failed > 0 && <span className="text-bad">{failed.toLocaleString()} failed</span>}{failed > 0 && passed > 0 && ', '}{(passed > 0 || !failed) && <span>{passed.toLocaleString()} passed</span>}{!failed && ', 0 failed'}{skipped > 0 && <span className="font-normal text-ink-muted">, {skipped.toLocaleString()} skipped</span>}</p>
+            {jobs.length > 1 && <button type="button" onClick={() => pick(j.id)} className="link rounded text-[13px]">{j.name}</button>}
+            {!failed && j.broke && <span className="text-[13px] font-medium text-bad">“{j.broke}” failed for another reason</span>}
+          </div>
+          {failed > 0 && names.length > 0 && <ul aria-label="Failed tests" className="space-y-1 pl-7">{names.slice(0, SHOWN).map((n) => <li key={n}><Mono className="text-ink-secondary [overflow-wrap:anywhere]">{n}</Mono></li>)}{rest > 0 && <li className="text-[13px] text-ink-muted">and {rest.toLocaleString()} more in the log below</li>}</ul>}
+        </li>
+      )
+    })}</ul></Card>
+  )
+}
+const SHOWN = 10
 function StepRow({ s, last }: { s: Step; last: boolean }) {
   const [chosen, choose] = useState<boolean | null>(null), on = chosen ?? (last || s.status === 'running' || s.status === 'failed')
   return (

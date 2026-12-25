@@ -44,10 +44,11 @@ export const test = base.extend<{ clean: void }, { nook: Nook }>({
   nook: [async ({}, use, info) => { const n = new Nook(5200 + info.workerIndex * 20); await n.start(); await use(n); await n.stop(); const log = readFileSync(join(n.dir, 'log'), 'utf8'); if (log.includes('Traceback')) throw new Error(log) }, { scope: 'worker', timeout: 30_000 }],
   baseURL: async ({ nook }, use) => use(nook.url),
   // Every test also fails if the page reports an error, or breaks Nook's security policy.
+  // (2152398850 is how Firefox reports a font it was still loading when the test left the page.)
   clean: [async ({ page }, use, info) => {
     const bad: string[] = []
     page.on('pageerror', (e) => { if (!/access control checks/.test(String(e))) bad.push(String(e)) }) // how Safari's engine reports a request cut off by leaving the page
-    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION_REFUSED|NetworkError|access control checks/.test(m.text())) bad.push(m.text()) })
+    page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_CONNECTION_REFUSED|NetworkError|access control checks|download failed.*status=2152398850/.test(m.text())) bad.push(m.text()) })
     await use()
     if (!info.annotations.some((a) => a.type === 'errors-expected')) expect(bad).toEqual([])
   }, { auto: true }],

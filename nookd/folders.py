@@ -196,13 +196,15 @@ def _state(repo, f):
     theirs = gitops.try_resolve(repo, f"refs/heads/{f['upstream'] or branch}")
     if not theirs:
         out["new_branch"] = True
-        return out
-    if theirs == sha:
+    elif theirs == sha:
         out.update(ahead=0, behind=0)
         return out
     # Nook's copy borrows the folder's commits to compare them, so nothing has to be fetched into the folder.
     objects = (git(f["path"], "rev-parse", "--path-format=absolute", "--git-path", "objects") or "").rstrip("\n")
     try:
+        if not theirs:   # what is on no branch in Nook
+            out["ahead"] = int(gitops.text(repo, "rev-list", "--count", sha, "--not", "--branches", "--", extra_env={"GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}))
+            return out
         behind, ahead = gitops.text(repo, "rev-list", "--left-right", "--count", f"{theirs}...{sha}", "--",
                                     extra_env={"GIT_ALTERNATE_OBJECT_DIRECTORIES": objects}).split()
         out.update(ahead=int(ahead), behind=int(behind))

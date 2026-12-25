@@ -15,7 +15,7 @@ import { useRepo } from './Repo'
 const TYPE = { docker: 'Docker', static: 'Static site', process: 'Mac process' }
 const KIND = { nook: 'Deployed by Nook', docker: 'Docker app', background: 'Background program', site: 'Web address' }
 const SINCE: Record<WatchState, string> = { up: 'Started', down: 'Went down', updating: 'Began updating', stopped: 'Stopped', unknown: 'Last known' }
-const refresh = (c: QueryClient) => Promise.all(['watch', 'apps', 'repo', 'overview', 'status'].map((k) => c.invalidateQueries({ queryKey: [k] })))
+const refresh = (c: QueryClient) => Promise.all(['watch', 'apps', 'repo', 'overview', 'status', 'attention'].map((k) => c.invalidateQueries({ queryKey: [k] })))
 
 // ---------- an app that Nook deployed ----------
 export function AppCard({ a, flat }: { a: AppFull; flat?: boolean }) {
@@ -61,14 +61,14 @@ export function AppsPage() {
   const client = useQueryClient(), [, redraw] = useState(0), { data: d, error } = useQuery({ ...q.watch(), refetchInterval: 2500 }), { data: apps } = useQuery({ ...q.apps(''), refetchInterval: 2500 })
   if (!d) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
   const seen = d.items.filter((i) => hiddenToo || !i.hidden), hidden = d.items.filter((i) => i.hidden).length, by = (...s: WatchState[]) => seen.filter((i) => s.includes(i.state))
-  const down = by('down'), on = by('up', 'updating', 'unknown'), off = by('stopped'), apps_ = on.filter((i) => i.kind !== 'background'), background = on.filter((i) => i.kind === 'background'), bad = down.length > 0 || d.docker === false
-  const head = !d.ready ? 'Looking at your apps…' : down.length ? `${down.length === 1 ? down[0].name + ' is' : down.length + ' apps are'} down` : d.docker === false ? "Docker isn't running" : on.length ? 'Everything is running' : 'Nothing is running'
+  const down = by('down'), on = by('up', 'updating', 'unknown'), off = by('stopped'), apps_ = on.filter((i) => i.kind !== 'background'), background = on.filter((i) => i.kind === 'background'), tuck = off.filter((i) => i.kind === 'docker' && !i.hidden), bad = down.length > 0 || d.docker === false
+  const head = !d.ready ? 'Looking at your apps…' : down.length ? `${down.length === 1 ? down[0].name + ' is' : down.length + ' apps are'} down` : d.docker === false ? "Docker isn't running" : !on.length ? 'Nothing is running' : off.length ? 'Nothing is down' : 'Everything is running'
   const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} />)}</ul></Card>
   return (
     <Page>
       <Head title="Apps"><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
       <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
-        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-[15px] font-semibold">{head}</b><Sub><span>{on.length} running</span><span>{off.length} not running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
+        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-[15px] font-semibold">{head}</b><Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
         <div className="flex flex-wrap gap-2">
           <Act small icon={d.alerts ? Bell : BellOff} act={async () => { await api('PUT', '/watch/alerts', { on: !d.alerts }); toast(d.alerts ? 'Notifications are off' : 'Nook will tell you when an app goes down'); await refresh(client) }}>Mac notifications {d.alerts ? 'on' : 'off'}</Act>
           {d.alerts && <Act small act={async () => { await api('POST', '/watch/test'); toast("Sent. If you don't see it, allow notifications for Script Editor in System Settings.") }}>Send a test</Act>}
@@ -81,7 +81,12 @@ export function AppsPage() {
       {d.programs.length > 0 && <div className="space-y-3"><H2>Open when needed</H2><Card><ul>{d.programs.map((p) => <ProgramRow key={p.key} p={p} />)}</ul></Card></div>}
       {d.ready && !seen.length && !d.programs.length && <Empty title="No apps yet" icon={Boxes}><p>An app appears here when a pipeline deploys it, or when you start one with Docker. You can also add a web address to watch.</p></Empty>}
       {off.length > 0 && <div className="space-y-3">
-        <button type="button" aria-expanded={opened.has('off')} onClick={() => { opened[opened.has('off') ? 'delete' : 'add']('off'); redraw((n) => n + 1) }} className="flex items-center gap-1.5 rounded"><ChevronRight className={cn('h-4 w-4 text-ink-muted transition-transform', opened.has('off') && 'rotate-90')} aria-hidden /><H2>Not running</H2><Badge tone="idle">{off.length}</Badge></button>
+        <div className="flex items-center justify-between gap-3"><button type="button" aria-expanded={opened.has('off')} onClick={() => { opened[opened.has('off') ? 'delete' : 'add']('off'); redraw((n) => n + 1) }} className="flex items-center gap-1.5 rounded"><ChevronRight className={cn('h-4 w-4 text-ink-muted transition-transform', opened.has('off') && 'rotate-90')} aria-hidden /><H2>Not running</H2><Badge tone="idle">{off.length}</Badge></button>
+          {tuck.length > 0 && <Act small look="ghost" icon={EyeOff} aria-label={`Hide ${tuck.length === 1 ? tuck[0].name : `these ${tuck.length}`}`} act={async () => {
+            if (!(await ask({ title: `Hide ${tuck.length === 1 ? tuck[0].name : `${tuck.length} apps`}?`, text: `${tuck.map((i) => i.name).join(', ')}. Nothing is deleted. Nook leaves them off this page and stops telling you about them, even if they run again. You can show them again at the bottom of the page.`, yes: 'Hide' }))) return
+            for (const i of tuck) await api('PATCH', '/watch', { key: i.key, hidden: true })
+            await refresh(client)
+          }}>Hide</Act>}</div>
         {opened.has('off') && list(off)}</div>}
       {hidden > 0 && <Button small look="ghost" onClick={() => { hiddenToo = !hiddenToo; redraw((n) => n + 1) }}>{hiddenToo ? 'Leave out' : 'Show'} {hidden} hidden</Button>}
       {d.events.length > 0 && <div className="space-y-3"><H2>Recent changes</H2><Card><ul>{d.events.map((e) => <Row key={e.id} className="py-2.5"><Dot tone={WATCH[e.state][1]} /><div className="min-w-0 flex-1">{e.name} {{ up: 'started running', down: 'went down', stopped: 'was stopped' }[e.state]}{e.state === 'down' && e.note && <p className="text-[13px] text-ink-muted">{e.note}</p>}</div><span className="text-[13px] text-ink-muted"><When t={e.at} /></span></Row>)}</ul></Card></div>}

@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, programs, render, runner, templates, workflow
+from . import attention, backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, programs, render, results, runner, templates, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -67,7 +67,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention)", scope["path"])):
             if await run_in_threadpool(from_docker, scope["client"][1]):
                 problem = "Containers can't do that in Nook."
         if problem:
@@ -141,6 +141,13 @@ def with_jobs(runs):
     return runs
 
 
+def latest(repo):
+    """How every pipeline last went on the default branch, and one word for all of them."""
+    ids, there = attention.pipelines(repo)
+    runs = with_jobs([r for i in ids if (r := db.one(RUN + " WHERE u.id=?", i))])
+    return {"runs": runs, "tests": attention.state(runs), "pipelines": there}
+
+
 def text_field(data, key, what, limit=200, required=True):
     v = data.get(key, "")
     if not isinstance(v, str) or (required and not v.strip()):
@@ -156,12 +163,17 @@ def text_field(data, key, what, limit=200, required=True):
 def overview():
     repos = db.q("SELECT id,name,description,status,error,updated FROM repos ORDER BY updated DESC")
     for r in repos:
-        r["run"] = next(iter(with_jobs(db.q(RUN + " WHERE u.repo_id=? ORDER BY u.id DESC LIMIT 1", r["id"]))), None)
+        r.update(latest(r) if r["status"] == "ready" else {"runs": [], "tests": None, "pipelines": 0})
         r["apps"] = db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", r["id"])
         if r["status"] == "ready":
             sha = gitops.try_resolve(r["name"], "HEAD")
             r["commit"] = gitops.log(r["name"], sha, count=1)[0] if sha else None
     return {"repos": repos, "runs": db.q(RUN + " ORDER BY u.id DESC LIMIT 8"), "apps": db.q(APP + " ORDER BY a.name")}
+
+
+@api("/attention")
+def what_needs_you():
+    return attention.info()
 
 
 _docker = {"at": 0, "ok": True}
@@ -225,7 +237,7 @@ def repo_info(name):
         out.update(refs, backup=backup.info(repo), default_branch=branch, empty=not refs["branches"],
                    commits=gitops.count_commits(repo["name"], sha) if sha else 0,
                    apps=db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", repo["id"]),
-                   run=next(iter(with_jobs(db.q(RUN + " WHERE u.repo_id=? ORDER BY u.id DESC LIMIT 1", repo["id"]))), None))
+                   **latest(repo))
     return out
 
 
@@ -507,6 +519,8 @@ def run_info(id):
         j["where"] = "This Mac" if spec["runner"] == "mac" else spec["container"] or ""
         j["port"] = spec["deploy"]["port"] if spec["deploy"] else None
         j["steps"] = db.q("SELECT id,name,status,started,finished FROM steps WHERE job_id=? ORDER BY idx", j["id"])
+        j["tests"] = results.job(id, j["steps"], spec)
+        j["broke"] = results.broke(j["steps"], spec) if j["status"] == "failed" else None
     return run
 
 

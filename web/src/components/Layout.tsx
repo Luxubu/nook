@@ -63,7 +63,7 @@ export default function Layout() {
         <div className="flex items-center justify-between px-2 pb-1 pl-4 pt-5"><h2 className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Your repos</h2><Link to="/new" aria-label="New repo" className="grid h-6 w-6 place-items-center rounded-md text-slate-400 hover:bg-white/5 hover:text-white"><Plus className="h-3.5 w-3.5" /></Link></div>
         <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
           {data?.repos.map((r) => (
-            <Link key={r.id} to={at(r.name)} className={item(r.name === repo)} aria-current={r.name === repo ? 'page' : undefined}><span className="grid w-4 place-items-center"><Dot tone={r.run ? RUN[r.run.status][1] : 'idle'} pulse={r.run?.status === 'running'} title={r.run ? RUN[r.run.status][0] : 'No runs'} className={r.run ? '' : 'opacity-50'} /></span><span className="truncate">{r.name}</span></Link>
+            <Link key={r.id} to={at(r.name)} className={item(r.name === repo)} aria-current={r.name === repo ? 'page' : undefined}><span className="grid w-4 place-items-center"><Dot tone={r.tests ? RUN[r.tests][1] : 'idle'} pulse={r.tests === 'running'} title={r.tests ? RUN[r.tests][0] : 'No runs'} className={r.tests ? '' : 'opacity-50'} /></span><span className="truncate">{r.name}</span></Link>
           ))}
         </div>
         <div className="space-y-2 border-t border-slate-800 p-2 text-xs">

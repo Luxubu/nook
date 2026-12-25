@@ -8,7 +8,8 @@ export interface Run {
   status: RunStatus; error: string | null; created: number; started: number | null; finished: number | null; repo: string; jobs?: JobBrief[]
 }
 export interface Step { id: number; name: string; status: RunStatus; started: number | null; finished: number | null }
-export interface Job extends JobBrief { needs: string[]; where: string; port: number | null; steps: Step[] }
+export interface Tests { passed: number; failed: number; skipped: number; names: string[] }
+export interface Job extends JobBrief { needs: string[]; where: string; port: number | null; steps: Step[]; tests?: Tests | null; broke?: string | null }
 export interface RunFull extends Run { jobs: Job[] }
 export type AppStatus = 'running' | 'deploying' | 'stopped' | 'crashed' | 'failed' | 'new'
 export interface AppBrief { id: number; name: string; type: 'docker' | 'static' | 'process'; port: number; status: AppStatus; desired: string; note: string | null; release_id: number | null; repo: string }
@@ -23,10 +24,10 @@ export interface Review {
   commits: (Commit & { run: { id: number; status: RunStatus } | null })[]; runs: Run[]; tests: Verdict; expected: boolean; together: boolean; starts: string[]; deploys: string[]
 }
 export interface Backup { url: string; auto: boolean; status: string; error: string | null; sha: string | null; saved: number | null; behind: boolean; target: string }
-export interface RepoBrief { id: number; name: string; description: string; status: 'ready' | 'importing' | 'failed'; run: Run | null; apps: AppBrief[]; commit?: Commit | null }
+export interface RepoBrief { id: number; name: string; description: string; status: 'ready' | 'importing' | 'failed'; runs: Run[]; tests: RunStatus | null; pipelines: number; apps: AppBrief[]; commit?: Commit | null }
 export interface Repo {
   name: string; description: string; status: 'ready' | 'importing' | 'failed'; error: string | null; clone_url: string; allow_mac: boolean; allow_buttons: boolean
-  branches: Branch[]; tags: Branch[]; default_branch: string; empty: boolean; commits: number; apps: AppBrief[]; run: Run | null; backup: Backup | null
+  branches: Branch[]; tags: Branch[]; default_branch: string; empty: boolean; commits: number; apps: AppBrief[]; runs: Run[]; tests: RunStatus | null; backup: Backup | null
 }
 export interface TreeItem { name: string; type: 'tree' | 'blob' | 'commit'; size: number | null; change?: { sha: string; time: number; subject: string } }
 export interface Tree { items: TreeItem[]; sha: string; commit: Commit; readme: { name: string; html: string | null; text: string | null } | null }
@@ -50,6 +51,7 @@ export interface Program {
 }
 export interface Watch { items: Watched[]; programs: Program[]; docker: boolean | null; disk: { free_gb: number; used_pct: number; low: boolean } | null; alerts: boolean; ready: boolean; events: { id: number; at: number; name: string; state: 'up' | 'down' | 'stopped'; note: string | null }[] }
 export interface Overview { repos: RepoBrief[]; runs: Run[]; apps: AppBrief[] }
+export interface Need { key: string; tone: 'bad' | 'warn'; text: string; note: string | null; action: string; to?: string; folder?: string; shown?: string }
 export interface Paged { more: boolean; page: number }
 export interface OwnButtons { apps: Record<string, { start: string | null; stop: string | null; buttons: { name: string; run: string; confirm: string | null }[]; program: { kind: 'background' | 'program' | 'open'; run?: string } | null }>; error: string | null }
 
@@ -87,8 +89,9 @@ export async function api<T = unknown>(method: string, path: string, data?: unkn
   } catch {
     throw new ApiError("Nook isn't running. Start it again with ./nook install, and this page will reconnect.")
   }
-  const out = await res.json().catch(() => ({}))
-  if (!res.ok) throw new ApiError(out.error || "That didn't work. Try again.", res.status)
+  const out = await res.json().catch(() => null)
+  if (!res.ok) throw new ApiError(out?.error || "That didn't work. Try again.", res.status)
+  if (out === null) throw new ApiError("Nook's answer was cut off. Try again.") // it stopped halfway through
   return out as T
 }
 export const get = <T>(path: string) => api<T>('GET', path)
@@ -109,6 +112,7 @@ const same = (...at: number[]) => <T,>(old: T | undefined, query?: { queryKey: r
 const base = (repo: string) => `/repos/${enc(repo)}`
 export const q = {
   overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => get<Overview>('/overview') }),
+  attention: () => queryOptions({ queryKey: ['attention'], queryFn: () => get<{ items: Need[]; ready: boolean }>('/attention') }),
   status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number; backup: string | null }>('/status') }),
   repo: (repo: string) => queryOptions({ queryKey: ['repo', repo], queryFn: () => get<Repo>(base(repo)) }),
   tree: (repo: string, sha: string, path: string) => {
@@ -152,6 +156,7 @@ export function shaOf(r: Repo, ref: string | null | undefined) {
 export async function ahead(client: QueryClient, href: string) {
   const url = new URL(href, location.href), at = url.searchParams, part = url.pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const now = (o: { queryKey: readonly unknown[] }) => client.prefetchQuery({ staleTime: 3000, ...o } as Parameters<QueryClient['prefetchQuery']>[0])
+  if (!part.length) return Promise.all([now(q.overview()), now(q.attention())])
   if (part[0] === 'runs') return now(q.runs('', at.get('page') ?? ''))
   if (part[0] === 'run' && part[1]) return now(q.run(part[1]))
   if (part[0] === 'backup') return now(q.full())

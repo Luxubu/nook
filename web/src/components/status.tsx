@@ -27,15 +27,27 @@ export const AppBadge = ({ s }: { s: AppStatus }) => <Badge tone={APP[s][1]}><Do
 export const Sha = ({ repo, sha }: { repo: string; sha: string }) => <Link className="quiet font-mono text-xs" to={at(repo, `/commit/${sha}`)}>{sha.slice(0, 7)}</Link>
 export const AppLink = ({ port }: { port: number }) => <Out href={`http://localhost:${port}`}>localhost:{port}</Out>
 
+/** How a repo's pipelines last went on its main branch, and its apps. */
+export function Track({ runs, apps = [] }: { runs: Run[]; apps?: AppBrief[] }) {
+  if (runs.length < 2) return <Line run={runs[0] ?? null} apps={apps} />
+  // Several pipelines don't follow one another, so there is no line between them.
+  return (
+    <ul aria-label="Pipelines" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium">
+      {runs.map((r) => <li key={r.id}><Link to={`/run/${r.id}`} className={cn('quiet inline-flex items-center gap-1.5', r.status === 'failed' && 'text-bad')}><Mark s={r.status} />{r.name}</Link></li>)}
+      {apps.map((a) => <li key={'a' + a.id}><App a={a} /></li>)}
+    </ul>
+  )
+}
+const App = ({ a }: { a: AppBrief }) => <span className="inline-flex items-center gap-1.5"><Dot tone={APP[a.status][1]} pulse={a.status === 'deploying'} title={APP[a.status][0]} /><AppLink port={a.port} /><span className="sr-only">: {APP[a.status][0]}</span></span>
 /** From commit to jobs to the live app, in one line. */
-export function Track({ run, apps = [] }: { run: Run | null; apps?: AppBrief[] }) {
+function Line({ run, apps }: { run: Run | null; apps: AppBrief[] }) {
   const steps: React.ReactNode[] = []
   if (run) {
     steps.push(<span className="inline-flex items-center gap-1.5 text-ink-secondary"><GitCommitHorizontal className="h-4 w-4" aria-hidden /><Mono>{run.sha.slice(0, 7)}</Mono></span>)
     for (const j of run.jobs ?? []) steps.push(<span className="inline-flex items-center gap-1.5"><Mark s={j.status} />{j.name}</span>)
     if (!run.jobs?.length) steps.push(<span className="inline-flex items-center gap-1.5 text-bad"><Mark s="failed" />Can't read the file</span>)
   }
-  for (const a of apps) steps.push(<span className="inline-flex items-center gap-1.5"><Dot tone={APP[a.status][1]} pulse={a.status === 'deploying'} title={APP[a.status][0]} /><AppLink port={a.port} /><span className="sr-only">: {APP[a.status][0]}</span></span>)
+  for (const a of apps) steps.push(<App a={a} />)
   return <ol aria-label="Pipeline" className="flex flex-wrap items-center gap-y-2 text-[13px] font-medium">{steps.map((s, i) => <li key={i} className="flex items-center">{i > 0 && <span className="mx-2.5 h-px w-5 bg-border-strong" aria-hidden />}{s}</li>)}</ol>
 }
 

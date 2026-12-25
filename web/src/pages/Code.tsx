@@ -53,7 +53,7 @@ export function TreePage() {
   const folder = path ? path + '/' : '', ref = refName || r.default_branch
   return (
     <>
-      {!path && (r.run || r.apps.length > 0) && <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><Track run={r.run} apps={r.apps} />{r.run && <Link className="link text-[13px] font-medium" to={`/run/${r.run.id}`}>See run</Link>}</Card>}
+      {!path && (r.runs.length > 0 || r.apps.length > 0) && <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><Track runs={r.runs} apps={r.apps} />{r.runs.length === 1 && <Link className="link text-[13px] font-medium" to={`/run/${r.runs[0].id}`}>See run</Link>}</Card>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3"><RefPicker r={r} page="" path={path} />{path && <Path repo={r.name} refName={refName} path={path} />}</div>
         {r.branches.some((b) => b.name === ref) && <div className="flex gap-2">{ref !== r.default_branch && <Link className={button('outline')} to={at(r.name, '/review', { branch: ref })}><GitMerge className="h-3.5 w-3.5" aria-hidden />Review and merge</Link>}<Link className={button('outline')} to={at(r.name, '/edit', { ref, path: folder, new: 1 })}><Plus className="h-3.5 w-3.5" aria-hidden />Add file</Link></div>}

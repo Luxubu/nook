@@ -286,6 +286,58 @@ class Server(Harness):
         self.assertEqual((x["state"], x["tests"], x["behind"], x["together"], [c["subject"] for c in x["commits"]][1:]), ("ready", "success", 0, False, ["Before pipelines"]))
         self.assertEqual([f["path"] for f in api("GET", f"/repos/older/changes?from={x['base']}&to={x['sha']}")["files"]], ["b.txt"])
 
+    def test_status_and_attention(self):
+        """A failure on the main branch shows until that same pipeline passes there."""
+        flow = lambda name, run, more="": f"name: {name}\non:\n  push:\n{more}  workflow_dispatch:\njobs:\n  t:\n    runs-on: mac\n    steps:\n      - name: Test\n        run: |\n          {run}\n      - name: Report\n        if: failure()\n        run: echo '5 passed, 5 failed'\n"
+        bad, good = "echo 'FAIL adds up'; echo '3 passed, 1 failed'; exit 1", "echo '4 passed, 0 failed'"
+        look = lambda: next(x for x in api("GET", "/overview")["repos"] if x["name"] == "stat")
+        told = lambda: {i["text"]: i for i in api("GET", "/attention")["items"]}
+        d = self.make("stat", {".nook/workflows/a.yml": flow("Full", bad), ".nook/workflows/b.yml": flow("Small", good, "    paths: [small/**]\n"), "small/x": "1"})
+        first = self.finished("stat", 1)
+        second = self.finished("stat", 2)
+        full, small = (first, second) if first["name"] == "Full" else (second, first)
+        job = full["jobs"][0]
+        self.assertEqual(job["tests"], {"passed": 3, "failed": 1, "skipped": 0, "names": ["adds up"]})
+        self.assertEqual((job["broke"], small["jobs"][0]["tests"]["passed"], small["jobs"][0]["broke"]), ("Test", 4, None))
+        self.push(d, {"small/x": "2"})      # Full fails again, and Small passes: whichever ends last, it stays red
+        for n in (3, 4):
+            self.finished("stat", n)
+        r = look()
+        self.assertEqual(({x["name"]: x["status"] for x in r["runs"]}, r["tests"], r["pipelines"]), ({"Full": "failed", "Small": "success"}, "failed", 2))
+        self.assertEqual(api("GET", "/repos/stat")["tests"], "failed")
+        item = told()["Full failed in stat"]
+        self.assertEqual(item["to"], f"/run/{next(x['id'] for x in r['runs'] if x['name'] == 'Full')}")
+        # Another branch changes nothing here
+        self.git("switch", "-qc", "side", cwd=d)
+        self.push(d, {".nook/workflows/a.yml": flow("Full", good)}, "side")
+        self.finished("stat", 5)
+        self.assertEqual(look()["tests"], "failed")
+        # Fixed on main; Small didn't run for this, and still counts
+        self.git("switch", "-q", "main", cwd=d)
+        self.push(d, {".nook/workflows/a.yml": flow("Full", good)})
+        self.finished("stat", 6)
+        self.assertEqual((look()["tests"], len(look()["runs"])), ("success", 2))
+        self.assertNotIn("Full failed in stat", told())
+        # Running the old commit again fails, but says nothing about the newest one
+        api("POST", f"/runs/{full['id']}/rerun")
+        self.assertEqual(self.finished("stat", 7)["status"], "failed")
+        self.assertEqual(look()["tests"], "success")
+        # A pipeline that is gone no longer counts
+        (d / ".nook/workflows/b.yml").unlink()
+        self.push(d, {"c": "1"})
+        wait(lambda: look()["tests"] == "success" and [x["name"] for x in look()["runs"]] == ["Full"], 20)
+        # Work that isn't in Nook
+        api("PUT", "/folders", {"roots": [str(self.tmp / "clones")]})
+        mine = "stat has work you haven't pushed"
+        self.assertNotIn(mine, told())
+        (d / "c").write_text("2")
+        self.assertEqual((told()[mine]["note"], told()[mine]["folder"]), ("main · 1 change not committed", str(d)))
+        self.git("commit", "-qam", "x", cwd=d)
+        self.assertEqual(told()[mine]["note"], "main · 1 commit not pushed")
+        self.git("push", "-q", "origin", "main", cwd=d)
+        self.assertNotIn(mine, told())
+        self.assertEqual((told()["No full backup yet"]["to"], told()["No full backup yet"]["action"]), ("/backup", "Set up"))
+
     def test_folders(self):
         d = self.make("proj", {"a.txt": "1"}, mac=False)
         top = self.tmp / "clones"
@@ -326,7 +378,10 @@ class Server(Harness):
         self.assertFalse(ran.exists())
         self.git("config", "--unset", "core.fsmonitor", cwd=d)
         self.git("switch", "-qc", "idea", cwd=d)
-        self.assertEqual(state(), (0, None, None, True))
+        self.assertEqual(state(), (0, 1, None, True))     # "here" is on no branch in Nook
+        self.git("switch", "-qc", "same", "origin/main", cwd=d)
+        self.git("branch", "--unset-upstream", cwd=d)
+        self.assertEqual(state(), (0, 0, None, True))     # a new name for what is already there
         self.git("switch", "-q", "main", cwd=d)
         # Copies that push somewhere else: same address as this folder's other remote, or same name and history.
         self.git("remote", "add", "github", "https://me:s3cret@github.com/Me/Proj.git", cwd=d)

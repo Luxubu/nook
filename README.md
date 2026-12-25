@@ -24,6 +24,10 @@ Pipelines, schedules and static or process apps only run while Nook is running. 
 
 Press ⌘K anywhere in Nook to jump to a repo, run or app.
 
+The home page starts with what needs you: tests that failed, an app that is down, a missing backup, or work you haven't pushed. Each has a button that takes you there. If there is nothing, it says **All good**.
+
+Each repo shows how **every** pipeline last went on its main branch, and its dot is red if any of them failed. Runs on other branches, and old commits you run again, don't change it.
+
 ## Pipelines
 
 Put files in `.nook/workflows/`. The syntax is a small part of GitHub Actions, plus a `deploy:` block. Anything unsupported gives a clear error.
@@ -72,6 +76,10 @@ All types take `name`, `port`, `health`, `health-timeout` (seconds, default 60) 
 **Values:** `secrets.NAME`, `env.NAME`, `nook.sha`, `nook.branch`, `nook.repo`, `nook.run`, `nook.event`.
 **Not supported:** marketplace actions, matrix builds, service containers, caches and artifacts between jobs.
 
+### Test results
+
+A run starts with how many tests passed and failed, and the names of those that failed. Nook reads this from the output of cargo, pytest, unittest, Playwright, Vitest, Jest, Mocha, Node, Go (with `-v`) and RSpec. Any other script can print a last line like `27 passed, 1 failed`, and `FAIL name` for each failure. A step with `if: failure()` isn't counted, since it usually repeats what others printed.
+
 ## Watching your apps
 
 The **Apps** page shows everything that runs: apps Nook deployed, other Docker apps on this Mac (found by themselves, grouped by Compose project), and web addresses you add.
@@ -80,6 +88,7 @@ The **Apps** page shows everything that runs: apps Nook deployed, other Docker a
 - An app is down if it crashed, keeps restarting, fails its health check, doesn't answer, or answers with a server error. One you stopped yourself is only shown as not running.
 - Watching never changes anything, and database ports are never contacted.
 - Nook warns when less than 20 GB of disk space is free, and again under 10 GB.
+- **Hide**, next to **Not running**, puts away the Docker apps you no longer use. Nothing is deleted, and you can show them again at the bottom of the page.
 - **Edit** gives an app another name, and a link to its own control page if it has one.
 - Nook can't tell you that this Mac itself is asleep, off or offline.
 
@@ -128,9 +137,9 @@ apps:
 
 ## Your folders on this Mac
 
-Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. Buttons copy its path, show it in Finder, or open it in your editor.
+Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. A button opens it in your editor, and the menu next to it copies its path or shows it in Finder.
 
-- Nook finds it by itself: it looks in `~/workspace` for git folders and reads where their `git push` goes. **Folder settings** (the sliders) changes where it looks, and your editor.
+- Nook finds it by itself: it looks in `~/workspace` for git folders and reads where their `git push` goes. **Folder settings**, in that menu, changes where it looks, and your editor.
 - It tells you about changes you haven't committed or pushed, and when the folder is behind Nook.
 - It warns about copies of the same project that aren't connected to Nook, such as an old GitHub clone.
 - If there is no folder yet, **Clone** suggests a place next to your others.
