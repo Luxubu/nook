@@ -9,8 +9,5 @@ if ! cmp -s requirements.txt tests/ui/.deps/.made-from; then
   cp requirements.txt tests/ui/.deps/.made-from
 fi
 shots="${SHOTS:-$(mktemp -d)}"; mkdir -p "$shots"
-exec docker run --rm --init --ipc=host -v "$PWD:/nook:ro" -v "$shots:/shots" -v nook-ui-modules:/w/node_modules -e PYTHONDONTWRITEBYTECODE=1 -e WORKERS \
-  mcr.microsoft.com/playwright:v1.63.0-noble bash -c '
-  cp /nook/tests/ui/*.ts /nook/tests/ui/package.json /w/; cd /w
-  [ -d node_modules/@playwright/test ] || npm install --ignore-scripts --no-fund --no-audit --loglevel=error
-  npx playwright test "$@"' -- "$@"
+exec docker run --rm --init --ipc=host -v "$PWD:/nook:ro" -v "$shots:/shots" -v nook-ui-modules:/w/node_modules -e WORKERS \
+  mcr.microsoft.com/playwright:v1.63.0-noble bash /nook/tests/ui/inside.sh "$@"

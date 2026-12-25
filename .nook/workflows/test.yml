@@ -1,8 +1,10 @@
-# Nook's own server tests: real git, real Docker and small Mac programs, each
-# with an empty Nook of its own. They never touch ~/.nook or your apps.
+# Nook's own tests, each with an empty Nook of its own. They never touch ~/.nook
+# or your apps.
 #
-# They run directly on the Mac, because they start containers and programs, so
-# this needs "Allow Mac jobs" in the repo's Settings in Nook.
+# The server tests use real git, real Docker and small Mac programs, so they run
+# directly on the Mac and need "Allow Mac jobs" in the repo's Settings in Nook.
+# The browser tests use every screen in the engines of Chrome, Safari and
+# Firefox, in a container.
 #
 # Passing doesn't update the Nook you are using. Run ./nook install for that.
 # A restart cancels every run, so a pipeline must not do it.
@@ -29,3 +31,17 @@ jobs:
           .venv/bin/python --version
       - name: Test
         run: .venv/bin/python tests/run.py
+
+  browser:
+    name: Browser tests
+    container: mcr.microsoft.com/playwright:v1.63.0-noble   # the same version as in tests/ui
+    timeout-minutes: 15
+    steps:
+      - name: Install what Nook needs
+        run: |
+          # The image has Python without pip. This exact pip can run without being installed.
+          curl -fsSL --retry 3 -o /tmp/pip-26.3.1-py3-none-any.whl https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl
+          echo "5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb  /tmp/pip-26.3.1-py3-none-any.whl" | sha256sum -c -
+          python3 /tmp/pip-26.3.1-py3-none-any.whl/pip install -q --root-user-action=ignore --target tests/ui/.deps -r requirements.txt
+      - name: Test
+        run: tests/ui/inside.sh

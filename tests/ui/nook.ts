@@ -4,6 +4,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+const SOURCE = process.env.NOOK_SOURCE! // set by inside.sh
+
 export class Nook {
   p?: ChildProcess
   dir = mkdtempSync('/tmp/nook-')
@@ -12,7 +14,7 @@ export class Nook {
   get url() { return `http://localhost:${this.port}` }
   async start() {
     const out = join(this.dir, 'log')
-    this.p = spawn('bash', ['-c', `cd /nook && exec python3 -m nookd >> ${out} 2>&1`], { env: { ...process.env, PYTHONPATH: '/nook/tests/ui/.deps', NOOK_DATA: join(this.dir, 'data'), NOOK_PORT: String(this.port), NOOK_NOTIFY: 'off', NOOK_CHECK: '1', NOOK_OPEN: join(this.dir, 'opened'), NOOK_PROGRAMS: join(this.dir, 'programs') } })
+    this.p = spawn('bash', ['-c', `cd "$NOOK_SOURCE" && exec python3 -m nookd >> ${out} 2>&1`], { env: { ...process.env, PYTHONPATH: join(SOURCE, 'tests/ui/.deps'), NOOK_DATA: join(this.dir, 'data'), NOOK_PORT: String(this.port), NOOK_NOTIFY: 'off', NOOK_CHECK: '1', NOOK_OPEN: join(this.dir, 'opened'), NOOK_PROGRAMS: join(this.dir, 'programs') } })
     for (let i = 0; i < 100; i++) { try { if ((await fetch(this.url + '/api/status')).ok) return } catch {} await new Promise((r) => setTimeout(r, 100)) }
     throw new Error(readFileSync(out, 'utf8'))
   }
