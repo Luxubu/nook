@@ -458,6 +458,38 @@ test('Docker apps: every control asks for the right thing', async ({ page }) => 
   await expect(page.getByRole('button', { name: /^shy/ })).toBeVisible()
 })
 
+test('background programs and ones opened when needed', async ({ page }) => {
+  const now = Date.now() / 1000, sent: unknown[] = []
+  const prog = (more: object) => ({ kind: 'program', repo: 'robots', sha: SHA, about: null, folder: '', path: null, port: null, state: 'stopped', since: null, locked: false, busy: null, result: null, ...more })
+  const w = { ...WATCH(), items: [watched({ key: 'background:lume:Night watch', kind: 'background', name: 'Night watch', original: 'Night watch', repo: 'lume', folder: 'tools/watch', about: 'Tells me when something moves.', seen: now - 20 })],
+    programs: [prog({ key: 'program:robots:Simulator', name: 'Simulator', about: 'A pretend robot.' }), prog({ key: 'program:robots:Locked', name: 'Locked', locked: true }), prog({ key: 'program:lume:Phone', name: 'Phone', kind: 'open', repo: 'lume', path: 'ios/My.xcodeproj' }), prog({ key: 'program:robots:Away', name: 'Away', state: 'elsewhere' })] as Record<string, unknown>[] }
+  await page.route('**/api/watch', (r) => r.fulfill({ json: w }))
+  await page.route('**/api/watch/do', (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }) })
+  await page.goto('/apps')
+  await expect(page.getByText('Everything is running')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Background programs' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Running', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: /^Night watch/ }).click()
+  const row = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: /^Night watch/ }) })
+  await expect(row).toContainText('Tells me when something moves.')
+  await expect(row.getByRole('link', { name: 'See its code' })).toHaveAttribute('href', '/r/lume?path=tools%2Fwatch')
+  for (const name of ['Start', 'Stop', 'Restart', 'Hide']) await expect(row.getByRole('button', { name, exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Allow in Settings' })).toHaveAttribute('href', '/r/robots/settings#buttons')
+  await expect(page.getByText('Started outside Nook')).toBeVisible()
+  await shot(page, 'programs')
+  await page.getByRole('button', { name: 'Start Simulator' }).click()
+  await page.getByRole('button', { name: 'Open Phone in Xcode' }).click()
+  await expect.poll(() => sent).toEqual([{ key: 'program:robots:Simulator', action: 'start', sha: SHA }, { key: 'program:lume:Phone', action: 'open', sha: SHA }])
+  Object.assign(w.programs[0], { state: 'up', since: now - 5, result: { ok: true, text: 'Started.', at: now, output: true } })
+  await page.getByRole('button', { name: 'Stop Simulator' }).click()
+  await expect.poll(() => sent.at(-1)).toEqual({ key: 'program:robots:Simulator', action: 'stop', sha: SHA })
+  Object.assign(w.items[0], { state: 'down', note: 'It is running, but has done nothing since 21:41 on 24 December.' })
+  await expect(page.getByText('Night watch is down')).toBeVisible()
+  await expect(page.getByText(/has done nothing since/)).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k'); await page.keyboard.type('simul')
+  await expect(page.getByRole('option', { name: /Simulator/ })).toBeVisible()
+})
+
 test('watching a web address', async ({ page, nook }) => {
   const url = `http://127.0.0.1:${nook.port + 7}/`
   await page.goto('/apps')

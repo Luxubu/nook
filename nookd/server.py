@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, render, runner, templates, workflow
+from . import backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, programs, render, runner, templates, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -780,6 +780,8 @@ def watch_log(query):
 @api("/watch/do", "POST")
 def watch_do(data):
     key, action = text_field(data, "key", "an app", 300), data.get("action")
+    if key.startswith("program:"):
+        return programs.do(key, action, data.get("sha"))
     if action in ("start", "stop", "restart"):
         return control.act(key, action)
     control.press(key, text_field(data, "repo", "a repo"), text_field(data, "sha", "a commit"), text_field(data, "button", "a button"))
@@ -897,6 +899,7 @@ async def lifespan(_app):
     fullbackup.shutdown()
     monitor.shutdown()
     control.shutdown()
+    await run_in_threadpool(programs.shutdown)
     await run_in_threadpool(runner.shutdown)
     await run_in_threadpool(deploy.shutdown)
 

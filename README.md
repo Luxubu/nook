@@ -103,6 +103,28 @@ apps:
 
 Commands run on this Mac in a fresh copy of the repo, for at most 15 minutes, and only when you click. If one fails, its last line is shown. They are off until you turn on **Allow app buttons** in the repo's Settings.
 
+### Programs on this Mac
+
+The same file can list programs that are neither Docker apps nor deployed by Nook:
+
+```yaml
+apps:
+  Night watch:                 # macOS keeps it running, as a login item
+    background: night-watch    # the label macOS knows it by
+    active: ~/Library/Logs/night-watch.log   # optional: a file it keeps writing to…
+    within: 10                 # …at least this often, in minutes
+    folder: tools/watch        # optional: where its code is in this repo
+    about: Tells me when something moves.
+  Simulator:                   # you start it when you need it
+    program: ./start.sh
+    port: 8000                 # optional: where it answers once it is ready
+  My iPhone app:               # opens in Xcode
+    open: ios/MyApp.xcodeproj
+```
+
+- **Background programs** are only watched. You are told when one stops, or runs but goes quiet for longer than `within`. Nook looks at the file's time, never at what is in it, and has no buttons for these.
+- **Programs you start** are never "down" and cause no notifications. They run in the folder where you work on the repo, because what they need may be installed there. Starting one needs **Allow app buttons**, and it stops when Nook does.
+
 ## Your folders on this Mac
 
 Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. Buttons copy its path, show it in Finder, or open it in your editor.

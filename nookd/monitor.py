@@ -1,4 +1,4 @@
-"""Watches every app: the ones Nook deployed, other Docker apps on this Mac, and web addresses.
+"""Watches every app: the ones Nook deployed, other Docker apps and background programs on this Mac, and web addresses.
 
 It only looks. It never starts, stops or changes anything it watches.
 """
@@ -33,11 +33,11 @@ _steady = {}       # key -> (its running containers, since when)
 _sites = {}        # site id -> (time, result)
 _restarts = {}     # container id -> restart count at the last look
 _mute = set()      # (container id, port) that doesn't speak HTTP
-_state = {"docker": None, "docker_bad": 0, "docker_told": False, "docker_seen": False, "quiet": 0, "began": 0, "checked": None, "disk": None}
+_state = {"docker": None, "docker_bad": 0, "docker_told": False, "docker_seen": False, "quiet": 0, "began": 0, "looked": 0, "awake": 0, "checked": None, "disk": None}
 _stats = {"at": 0, "busy": False, "data": {}}
 
 
-from . import control  # noqa: E402  (they use each other)
+from . import control, programs  # noqa: E402  (they use each other)
 
 
 # ---------- settings and notifications ----------
@@ -245,6 +245,9 @@ def look_site(url):
 def look():
     """Look at everything once."""
     now = time.time()
+    if now - _state["looked"] > max(60, 6 * config.CHECK):   # Nook has just started, or the Mac was asleep
+        _state["awake"] = now
+    _state["looked"] = now
     found = containers()
     docker_ok = found is not None
     _docker_state(docker_ok, now)
@@ -260,6 +263,9 @@ def look():
         for key, g in groups.items():
             g.sort(key=lambda c: c["service"] or c["name"])
             jobs[key] = ({"kind": "docker", "name": key.split(":", 1)[1]}, pool.submit(look_docker, g, key in offs))
+        for key, r, _, name, p in programs.listed(("background",)):
+            jobs[key] = ({"kind": "background", "name": name, "repo": r["name"], "about": p["about"], "folder": p["folder"]},
+                         pool.submit(programs.look, p, _state["awake"]))
         for s in db.q("SELECT * FROM sites"):
             key, old = f"site:{s['id']}", _sites.get(s["id"])
             base = {"kind": "site", "name": s["name"], "url": s["url"], "ports": []}
@@ -296,7 +302,7 @@ def look():
         for w in db.q("SELECT key FROM watch WHERE state<>'gone' AND (key LIKE 'compose:%' OR key LIKE 'container:%')"):
             if w["key"] not in fresh:
                 db.ex("UPDATE watch SET state='gone', last=NULL, alerted=0, note=NULL, since=? WHERE key=?", now, w["key"])
-    for w in db.q("SELECT key FROM watch WHERE key LIKE 'app:%' OR key LIKE 'site:%'"):
+    for w in db.q("SELECT key FROM watch WHERE key LIKE 'app:%' OR key LIKE 'site:%' OR key LIKE 'background:%'"):
         if w["key"] not in fresh and w["key"] not in jobs:
             db.ex("DELETE FROM watch WHERE key=?", w["key"])
     with _lock:
@@ -342,16 +348,18 @@ def _record(key, v, now):
     """Remember the state. Returns [(name, 'down' or 'up', note)] for what is worth a notification."""
     w = db.one("SELECT * FROM watch WHERE key=?", key)
     state = v["state"]
+    # Off altogether, not just part of it: if it was that way before, it is meant to be.
+    off = v["absent"] if v["kind"] == "background" else v["kind"] == "docker" and not any(p["state"] == "up" for p in v["parts"])
     if not w or w["state"] == "gone":
         # New here. One that is off already is old news.
-        if state == "down" and v["kind"] == "docker" and not any(p["state"] == "up" for p in v["parts"]):
+        if state == "down" and off:
             state = v["state"] = "stopped"
         db.ex("INSERT INTO watch(key,state,note,since,last,last_since) VALUES(?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET "
               "state=excluded.state,note=excluded.note,since=excluded.since,last=excluded.last,last_since=excluded.last_since,alerted=0",
               key, state, v["note"], now, state, now)
         _bad.pop(key, None)
         return []
-    if state == "down" and w["state"] == "stopped" and v["kind"] == "docker" and not any(p["state"] == "up" for p in v["parts"]):
+    if state == "down" and w["state"] == "stopped" and off:
         state = v["state"] = "stopped"
     if state == "down" and w["state"] != "down":
         _bad[key] = _bad.get(key, 0) + 1
@@ -481,8 +489,8 @@ def overview():
         items.append({**v, "key": key, "name": w["title"] or v["name"], "original": v["name"], "state": w["state"], "note": w["note"], "since": v.get("at") or w["since"],
                       **control.describe({**v, "key": key}), "alert": bool(w["alert"]), "hidden": bool(w["hidden"]), "link": w["link"],
                       "mem": max(1, round(sum(m for _, m in got) / 1e7)) * 10_000_000 if got else None, "cpu": round(sum(c for c, _ in got)) if got else None})
-    items.sort(key=lambda i: ({"nook": 0, "docker": 1, "site": 2}[i["kind"]], i["name"].lower()))
-    return {"items": items, "docker": _state["docker"], "disk": _state["disk"], "alerts": setting("alerts", True), "ready": _state["checked"] is not None,
+    items.sort(key=lambda i: ({"nook": 0, "docker": 1, "background": 2, "site": 3}[i["kind"]], i["name"].lower()))
+    return {"items": items, "programs": programs.overview(), "docker": _state["docker"], "disk": _state["disk"], "alerts": setting("alerts", True), "ready": _state["checked"] is not None,
             "events": db.q("SELECT id,at,name,state,note FROM events ORDER BY id DESC LIMIT 12")}
 
 

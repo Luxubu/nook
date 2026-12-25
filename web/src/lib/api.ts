@@ -37,16 +37,21 @@ export interface Pipeline { file: string; name: string; error: string | null; wa
 export interface Starter { id: string; title: string; text: string; yaml: string; match: boolean }
 export type WatchState = 'up' | 'down' | 'updating' | 'stopped' | 'unknown'
 export interface Watched {
-  key: string; kind: 'nook' | 'docker' | 'site'; name: string; original: string; state: WatchState; note: string | null; since: number | null; link: string | null
+  key: string; kind: 'nook' | 'docker' | 'background' | 'site'; name: string; original: string; state: WatchState; note: string | null; since: number | null; link: string | null
   alert: boolean; hidden: boolean; mem: number | null; cpu: number | null; ms?: number | null; repo?: string; url?: string; ports?: number[]
   parts?: { name: string; container: string; state: WatchState }[]
+  about?: string | null; folder?: string; seen?: number | null // of a background program: when it last did something
   busy: string | null; result: { ok: boolean; text: string; at: number; output: boolean } | null; ask?: string[] | null
   buttons: { repo: string; sha: string; name: string; confirm: string | null }[]; locked: { repo: string; names: string[]; own: boolean }[]
 }
-export interface Watch { items: Watched[]; docker: boolean | null; disk: { free_gb: number; used_pct: number; low: boolean } | null; alerts: boolean; ready: boolean; events: { id: number; at: number; name: string; state: 'up' | 'down' | 'stopped'; note: string | null }[] }
+export interface Program {
+  key: string; kind: 'program' | 'open'; name: string; repo: string; sha: string; about: string | null; folder: string; path: string | null; port: number | null
+  state: 'up' | 'stopped' | 'elsewhere'; since: number | null; locked: boolean; busy: string | null; result: Watched['result']
+}
+export interface Watch { items: Watched[]; programs: Program[]; docker: boolean | null; disk: { free_gb: number; used_pct: number; low: boolean } | null; alerts: boolean; ready: boolean; events: { id: number; at: number; name: string; state: 'up' | 'down' | 'stopped'; note: string | null }[] }
 export interface Overview { repos: RepoBrief[]; runs: Run[]; apps: AppBrief[] }
 export interface Paged { more: boolean; page: number }
-export interface OwnButtons { apps: Record<string, { start: string | null; stop: string | null; buttons: { name: string; run: string; confirm: string | null }[] }>; error: string | null }
+export interface OwnButtons { apps: Record<string, { start: string | null; stop: string | null; buttons: { name: string; run: string; confirm: string | null }[]; program: { kind: 'background' | 'program' | 'open'; run?: string } | null }>; error: string | null }
 
 export interface LocalFolder { path: string; shown: string; remote: string; direct: boolean; to: string | null; branch: string | null; changed: number | null; ahead: number | null; behind: number | null; new_branch: boolean }
 export interface LocalFolders { folders: LocalFolder[]; others: { path: string; shown: string; to: string | null }[]; place: string | null; roots: string[]; cut: boolean; editor: string | null; editors: string[] }
@@ -134,7 +139,7 @@ export const q = {
   run: (id: string) => queryOptions({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/runs/${enc(id)}`) }),
   apps: (repo: string) => queryOptions({ queryKey: ['apps', repo], queryFn: () => get<{ apps: AppFull[] }>(`/apps${qs({ repo })}`) }),
   full: () => queryOptions({ queryKey: ['full'], queryFn: () => get<Full>('/full') }),
-  watch: () => queryOptions({ queryKey: ['watch'], queryFn: () => get<Watch>('/watch') }),
+  watch: () => queryOptions({ queryKey: ['watch'], queryFn: async () => Object.assign({ programs: [] as Program[] }, await get<Watch>('/watch')) }),
 }
 
 /** The commit a branch or tag points at now. Anything else (a commit id) is passed on as it is. */

@@ -2,8 +2,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, BellOff, Boxes, ChevronRight, Eye, EyeOff, Pencil, Play, Plus, RotateCcw, ScrollText, Square, Trash2 } from 'lucide-react'
-import { api, type AppFull, get, q, qs, type Watched, type WatchState } from '../lib/api'
+import { AppWindow, Bell, BellOff, Boxes, ChevronRight, Eye, EyeOff, Pencil, Play, Plus, RotateCcw, ScrollText, Square, Trash2 } from 'lucide-react'
+import { api, type AppFull, get, type Program, q, qs, type Watched, type WatchState } from '../lib/api'
 import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
 import { useTitle } from '../components/Layout'
@@ -13,7 +13,7 @@ import { Act, ask, Badge, Button, button, Card, Dot, Empty, Field, FormSheet, H2
 import { useRepo } from './Repo'
 
 const TYPE = { docker: 'Docker', static: 'Static site', process: 'Mac process' }
-const KIND = { nook: 'Deployed by Nook', docker: 'Docker app', site: 'Web address' }
+const KIND = { nook: 'Deployed by Nook', docker: 'Docker app', background: 'Background program', site: 'Web address' }
 const SINCE: Record<WatchState, string> = { up: 'Started', down: 'Went down', updating: 'Began updating', stopped: 'Stopped', unknown: 'Last known' }
 const refresh = (c: QueryClient) => Promise.all(['watch', 'apps', 'repo', 'overview', 'status'].map((k) => c.invalidateQueries({ queryKey: [k] })))
 
@@ -61,7 +61,7 @@ export function AppsPage() {
   const client = useQueryClient(), [, redraw] = useState(0), { data: d, error } = useQuery({ ...q.watch(), refetchInterval: 2500 }), { data: apps } = useQuery({ ...q.apps(''), refetchInterval: 2500 })
   if (!d) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
   const seen = d.items.filter((i) => hiddenToo || !i.hidden), hidden = d.items.filter((i) => i.hidden).length, by = (...s: WatchState[]) => seen.filter((i) => s.includes(i.state))
-  const down = by('down'), on = by('up', 'updating', 'unknown'), off = by('stopped'), bad = down.length > 0 || d.docker === false
+  const down = by('down'), on = by('up', 'updating', 'unknown'), off = by('stopped'), apps_ = on.filter((i) => i.kind !== 'background'), background = on.filter((i) => i.kind === 'background'), bad = down.length > 0 || d.docker === false
   const head = !d.ready ? 'Looking at your apps…' : down.length ? `${down.length === 1 ? down[0].name + ' is' : down.length + ' apps are'} down` : d.docker === false ? "Docker isn't running" : on.length ? 'Everything is running' : 'Nothing is running'
   const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} />)}</ul></Card>
   return (
@@ -76,8 +76,10 @@ export function AppsPage() {
       </Card>
       {d.docker === false && <Notice tone="bad">Open Docker Desktop to bring your Docker apps back. Web addresses are still being watched.</Notice>}
       {down.length > 0 && <div className="space-y-3"><H2>Down</H2>{list(down)}</div>}
-      {on.length > 0 && <div className="space-y-3"><H2>Running</H2>{list(on)}</div>}
-      {d.ready && !seen.length && <Empty title="No apps yet" icon={Boxes}><p>An app appears here when a pipeline deploys it, or when you start one with Docker. You can also add a web address to watch.</p></Empty>}
+      {apps_.length > 0 && <div className="space-y-3"><H2>Running</H2>{list(apps_)}</div>}
+      {background.length > 0 && <div className="space-y-3"><H2>Background programs</H2>{list(background)}</div>}
+      {d.programs.length > 0 && <div className="space-y-3"><H2>Open when needed</H2><Card><ul>{d.programs.map((p) => <ProgramRow key={p.key} p={p} />)}</ul></Card></div>}
+      {d.ready && !seen.length && !d.programs.length && <Empty title="No apps yet" icon={Boxes}><p>An app appears here when a pipeline deploys it, or when you start one with Docker. You can also add a web address to watch.</p></Empty>}
       {off.length > 0 && <div className="space-y-3">
         <button type="button" aria-expanded={opened.has('off')} onClick={() => { opened[opened.has('off') ? 'delete' : 'add']('off'); redraw((n) => n + 1) }} className="flex items-center gap-1.5 rounded"><ChevronRight className={cn('h-4 w-4 text-ink-muted transition-transform', opened.has('off') && 'rotate-90')} aria-hidden /><H2>Not running</H2><Badge tone="idle">{off.length}</Badge></button>
         {opened.has('off') && list(off)}</div>}
@@ -97,16 +99,18 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
         <button type="button" aria-expanded={on} onClick={() => { opened[on ? 'delete' : 'add'](i.key); setOn(!on) }} className="flex min-w-0 flex-1 items-center gap-3 rounded text-left after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:rounded focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand-400">
           <ChevronRight className={cn('h-4 w-4 flex-shrink-0 text-ink-muted transition-transform duration-100', on && 'rotate-90')} aria-hidden />
           <span className="min-w-0"><span className="block truncate font-medium">{i.name}</span>
-            <Sub><span>{KIND[i.kind]}</span>{i.repo && i.repo !== i.name && <span>{i.repo}</span>}{parts.length > 1 && <span>{parts.length} containers</span>}{i.state === 'up' && i.mem && <span>{memory(i.mem)} memory</span>}{i.state === 'up' && i.ms != null && <span>answered in {i.ms} ms</span>}{i.hidden && <span>Hidden</span>}</Sub>
+            <Sub><span>{KIND[i.kind]}</span>{i.repo && i.repo !== i.name && <span>{i.repo}</span>}{parts.length > 1 && <span>{parts.length} containers</span>}{i.state === 'up' && i.mem && <span>{memory(i.mem)} memory</span>}{i.kind === 'background' && i.seen && <span>active <When t={i.seen} /></span>}{i.state === 'up' && i.ms != null && <span>answered in {i.ms} ms</span>}{i.hidden && <span>Hidden</span>}</Sub>
             {i.state === 'down' && i.note && <span className="block text-[13px] text-bad">{i.note}</span>}</span>
         </button>
         <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
         {i.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{i.busy.replace('…', '')}</Badge> : <Badge tone={WATCH[i.state][1]}><Dot tone={WATCH[i.state][1]} pulse={i.state === 'updating'} className="h-1.5 w-1.5" />{WATCH[i.state][0]}</Badge>}
       </div>
       {on && <div className="space-y-4 border-t bg-surface-subtle px-4 py-4 sm:pl-11">
+        {i.about && <p className="text-ink-secondary">{i.about}</p>}
         {i.note && !['stopped', 'down'].includes(i.state) && <Notice>{i.note}</Notice>}
         <Sub><span>{i.kind === 'site' && i.state === 'up' ? 'Watched without problems since' : SINCE[i.state]} <When t={i.since} /></span>{i.state === 'up' && i.cpu != null && <span>{i.cpu}% of one processor core</span>}</Sub>
         {code && <FolderLine repo={code} />}
+        {i.kind === 'background' && <p className="text-[13px] text-ink-muted">Nook only watches this one: it can't start or stop it, and doesn't read what it writes. <Link className="link font-medium" to={at(i.repo!, '', { path: i.folder })}>See its code</Link></p>}
         <Doing i={i} />
         {i.kind === 'nook' ? app && <AppCard a={app} flat /> : i.kind === 'docker' && <ul className="overflow-hidden rounded-lg border bg-surface">{parts.map((c) => <Row key={c.container} className="px-3 py-2"><Dot tone={WATCH[c.state][1]} /><div className="min-w-0 flex-1"><span className="font-medium">{c.name}</span><Sub><span>{WATCH[c.state][0]}</span>{c.container !== c.name && <Mono>{c.container}</Mono>}</Sub></div><Act small look="ghost" icon={ScrollText} aria-label={`Logs of ${c.name}`} act={async () => { showLog(c.container, (await get<{ text: string }>(`/watch/log${qs({ key: i.key, container: c.container })}`)).text) }}>Logs</Act></Row>)}</ul>}
         <div className="flex flex-wrap gap-2">
@@ -116,6 +120,29 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
           {i.kind === 'docker' && <Act small look="ghost" icon={i.hidden ? Eye : EyeOff} act={async () => { await set({ hidden: !i.hidden }); if (!i.hidden) toast('Hidden. You can show it again at the bottom of the page.') }}>{i.hidden ? 'Show again' : 'Hide'}</Act>}
         </div>
       </div>}
+    </li>
+  )
+}
+
+/** A program that is only opened when you need it: never "down", and never a notification. */
+function ProgramRow({ p }: { p: Program }) {
+  const client = useQueryClient(), up = p.state === 'up'
+  const act = async (action: string) => { await api('POST', '/watch/do', { key: p.key, action, sha: p.sha }); if (action === 'open') toast('Opening Xcode…'); await refresh(client) }
+  return (
+    <li className="[&:not(:first-child)]:border-t">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3">
+        <AppWindow className="h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden />
+        <div className="min-w-[12rem] flex-1"><Link className="quiet font-medium" to={at(p.repo, '', { path: p.folder || (p.path ?? '').split('/').slice(0, -1).join('/') })}>{p.name}</Link>
+          <Sub><span>{p.kind === 'open' ? 'Xcode project' : 'Program'}</span><span>{p.repo}</span>{up && p.since && <span>started <When t={p.since} /></span>}</Sub>
+          {p.about && <p className="mt-0.5 text-[13px] text-ink-secondary">{p.about}</p>}</div>
+        {p.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{p.busy.replace('…', '')}</Badge> : p.state !== 'stopped' && <Badge tone="ok"><Dot tone="ok" className="h-1.5 w-1.5" />Running</Badge>}
+        {p.kind === 'open' ? <Act small icon={AppWindow} aria-label={`Open ${p.name} in Xcode`} act={() => act('open')}>Open in Xcode</Act>
+          : up ? <Act small icon={Square} disabled={!!p.busy} aria-label={`Stop ${p.name}`} act={() => act('stop')}>Stop</Act>
+            : p.state === 'elsewhere' ? <span className="text-[13px] text-ink-muted">Started outside Nook</span>
+              : p.locked ? <Link className={button('outline', true)} to={at(p.repo, '/settings') + '#buttons'}>Allow in Settings</Link>
+                : <Act small icon={Play} disabled={!!p.busy} aria-label={`Start ${p.name}`} act={() => act('start')}>Start</Act>}
+      </div>
+      {p.result && <div className="px-4 pb-3 sm:pl-12"><Notice tone={p.result.ok ? 'ok' : 'bad'} role="status">{p.result.text} <span className="opacity-75"><When t={p.result.at} /></span>{p.result.output && <Act small look="ghost" className="ml-1 h-auto p-0 underline" act={async () => { showLog(p.name, (await get<{ text: string }>(`/watch/output${qs({ key: p.key })}`)).text) }}>Show output</Act>}</Notice></div>}
     </li>
   )
 }

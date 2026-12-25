@@ -1,5 +1,8 @@
 """The dashboard: web addresses and Docker apps, watched by a real server."""
 import json
+import os
+import plistlib
+import signal
 import subprocess
 import sys
 import time
@@ -62,6 +65,120 @@ class Watch(base.Harness):
             wait(lambda: not self.watched("Renamed"), 5)
         finally:
             end(p)
+
+    def test_background_programs(self):
+        """A real program run by macOS, under a throwaway name and never in ~/Library/LaunchAgents."""
+        label, me = f"nook-test-{PORT}", f"gui/{os.getuid()}"
+        beat, plist = self.tmp / "beat", self.tmp / "agent.plist"
+        plist.write_bytes(plistlib.dumps({"Label": label, "ProgramArguments": ["/bin/sleep", "9999"], "RunAtLoad": True}))
+
+        def launchctl(*a):
+            return subprocess.run(["/bin/launchctl", *a], capture_output=True, text=True).returncode
+
+        def on():
+            wait(lambda: launchctl("bootstrap", me, str(plist)) == 0, 20, "for macOS to take it")
+        entry = f"""apps:
+  Night watch:
+    background: {label}
+    active: {beat}
+    within: 2
+    folder: tools
+    about: Tells me when something moves.
+  Never installed:
+    background: {label}-none
+"""
+        beat.write_text("secret reading 123")
+        on()
+        try:
+            d = self.make("nights", {".nook/apps.yml": entry, "tools/a.txt": "a"})
+            w = wait(lambda: (i := self.watched("Night watch")) and i["state"] == "up" and i, 15)
+            self.assertEqual((w["kind"], w["repo"], w["folder"], w["buttons"], w["locked"]), ("background", "nights", "tools", [], []))
+            self.assertLess(abs(w["since"] - time.time()), 60)
+            self.assertLess(abs(w["seen"] - beat.stat().st_mtime), 1)
+            self.assertNotIn("reading", json.dumps(api("GET", "/watch")))
+            self.assertEqual(self.watched("Never installed")["state"], "stopped")
+            self.assertEqual(self.notes("Never installed"), [])
+            for action in ("start", "stop", "restart"):   # only looked at
+                self.assertEqual(api("POST", "/watch/do", {"key": w["key"], "action": action}, ok=False)[0], 400)
+            # A push that breaks the file doesn't end the watching
+            self.push(d, {".nook/apps.yml": "apps: ["})
+            time.sleep(4)
+            self.assertEqual(self.watched("Night watch")["state"], "up")
+            self.push(d, {".nook/apps.yml": entry})
+            # Turned off by hand is worth telling too: it may be an alarm
+            self.assertEqual(launchctl("bootout", f"{me}/{label}"), 0)
+            wait(lambda: self.watched("Night watch")["state"] == "down", 15)
+            self.assertIn("turned off or removed", self.watched("Night watch")["note"])
+            wait(lambda: self.notes("Night watch") == ["Night watch is down"], 5)
+            on()
+            wait(lambda: self.watched("Night watch")["state"] == "up", 15)
+            wait(lambda: self.notes("Night watch") == ["Night watch is down", "Night watch is back"], 5)
+            self.push(d, {".nook/apps.yml": "apps: {}\n"})
+            wait(lambda: not self.watched("Night watch"), 15)
+        finally:
+            launchctl("bootout", f"{me}/{label}")
+
+    def test_programs_you_start(self):
+        def item(name="Robot"):
+            return next(i for i in api("GET", "/watch")["programs"] if i["name"] == name)
+
+        def do(action, ok=True, name="Robot", **more):
+            i = item(name)
+            return api("POST", "/watch/do", {"key": i["key"], "action": action, "sha": i["sha"], **more}, ok=ok)
+        run = f"apps:\n  Robot:\n    program: ./start.sh\n    port: {APP}\n    folder: sim\n  Broken:\n    program: echo went wrong; exit 3\n  Phone:\n    open: ios/My.xcodeproj\n"
+        d = self.make("robots", {".nook/apps.yml": run, "ios/My.xcodeproj/project.pbxproj": "x", "sim/a.txt": "a"})
+        # What it needs is only in the folder, not in git
+        (d / "sim/start.sh").write_text(f"#!/bin/bash\ntrap 'kill $c' TERM\n'{sys.executable}' -m http.server {APP} --bind 127.0.0.1 & c=$!\necho up\nwait $c\n")
+        (d / "sim/start.sh").chmod(0o755)
+        wait(lambda: any(i["name"] == "Robot" for i in api("GET", "/watch")["programs"]), 10)
+        self.assertTrue(item()["locked"])
+        self.assertIn("Allow app buttons", do("start", ok=False)[1])
+        api("PATCH", "/repos/robots", {"allow_buttons": True})
+        self.assertIn("no folder for robots", do("start", ok=False)[1])
+        api("PUT", "/folders", {"roots": [str(self.tmp / "clones")]})
+        self.assertIn("changed by a push", do("start", ok=False, sha="0" * 40)[1])
+        do("start")
+        wait(lambda: item()["state"] == "up" and not item()["busy"], 20, "for it to start")
+        self.assertEqual(self.page(APP)[0], 200)
+        self.assertEqual(item()["result"]["text"], "Started.")
+        self.assertIn("already", do("start", ok=False)[1])
+        self.assertIn("up", api("GET", f"/watch/output?key={item()['key'].replace(' ', '%20')}")["text"])
+        do("stop")
+        wait(lambda: item()["state"] == "stopped" and not item()["busy"], 20, "for it to stop")
+        self.assertEqual(self.page(APP)[0], 0)
+        # One that fails says why, and one that ends by itself is no news
+        do("start", name="Broken")
+        wait(lambda: (r := item("Broken")["result"]) and not r["ok"] and r["text"] == "went wrong", 10)
+        do("start")
+        wait(lambda: item()["state"] == "up" and not item()["busy"], 20)
+        subprocess.run(["pkill", "-f", f"http.server {APP} --bind"])
+        wait(lambda: item()["state"] == "stopped", 10)
+        self.assertEqual(self.notes("Robot"), [])
+        # Running, but not from here
+        p = subprocess.Popen([sys.executable, "-m", "http.server", str(APP), "--bind", "127.0.0.1"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=self.tmp / "clones")
+        try:
+            wait(lambda: item()["state"] == "elsewhere", 10)
+            self.assertIn("used by another program", do("start", ok=False)[1])
+        finally:
+            p.kill()
+            p.wait()
+        do("open", name="Phone")
+        self.assertTrue((self.tmp / "opened").read_text().splitlines()[-1].endswith("robots/ios/My.xcodeproj"))
+        # It stops with Nook, and a Nook that was force-quit still knows it afterwards
+        do("start")
+        wait(lambda: item()["state"] == "up" and not item()["busy"], 20)
+        self.p.kill()
+        self.p.wait()
+        type(self).launch()
+        wait(lambda: item()["state"] == "up", 10)
+        do("stop")
+        wait(lambda: item()["state"] == "stopped" and not item()["busy"], 30)
+        do("start")
+        wait(lambda: item()["state"] == "up" and not item()["busy"], 20)
+        self.p.send_signal(signal.SIGTERM)
+        self.p.wait(20)
+        self.assertEqual(self.page(APP)[0], 0)
+        type(self).launch()
 
     @unittest.skipUnless(HAS_DOCKER, "needs Docker")
     def test_controls_docker_apps(self):

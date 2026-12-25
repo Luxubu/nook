@@ -9,7 +9,7 @@ import uuid
 
 import yaml
 
-from . import config, db, deploy, gitops, monitor
+from . import config, db, deploy, gitops, monitor, programs
 from .proc import Cancelled, Log, TimedOut, stream
 
 FILE = ".nook/apps.yml"
@@ -28,7 +28,8 @@ class ControlError(Exception):
 # ---------- .nook/apps.yml ----------
 
 def parse(source):
-    """{app name: {"start": command or None, "stop": command or None, "buttons": [{"name", "run", "confirm"}]}}"""
+    """{app name: {"start": command or None, "stop": command or None, "buttons": [{"name", "run", "confirm"}],
+    "program": None, or what programs.parse gives}}"""
     def need(ok, msg):
         if not ok:
             raise ControlError(msg)
@@ -46,6 +47,9 @@ def parse(source):
     for name, a in doc["apps"].items():
         name = str(name)
         need(isinstance(a, dict), f"“{name}” must have start, stop or buttons in it.")
+        if a.keys() & programs.FIELDS.keys():
+            out[name] = {"start": None, "stop": None, "buttons": [], "program": programs.parse(name, a, need)}
+            continue
         need(not set(a) - {"start", "stop", "buttons"}, f"“{name}” can have start, stop and buttons, not “{next(iter(set(a) - {'start', 'stop', 'buttons'}), '')}”.")
         need(("start" in a) == ("stop" in a), f"“{name}” needs both start and stop, or neither.")
         buttons = a.get("buttons") or []
@@ -59,7 +63,7 @@ def parse(source):
             need(b.get("confirm") is None or isinstance(b["confirm"], str) and len(b["confirm"]) <= 400, f"The confirm text of “{label}” must be at most 400 characters.")
             found.append({"name": label.strip(), "run": command(b.get("run"), f"“run” of the button “{label}”"), "confirm": b.get("confirm")})
         out[name] = {"start": command(a["start"], f"“start” of “{name}”") if "start" in a else None,
-                     "stop": command(a["stop"], f"“stop” of “{name}”") if "stop" in a else None, "buttons": found}
+                     "stop": command(a["stop"], f"“stop” of “{name}”") if "stop" in a else None, "buttons": found, "program": None}
     return out
 
 
