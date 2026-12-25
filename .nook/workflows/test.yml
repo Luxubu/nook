@@ -1,0 +1,31 @@
+# Nook's own server tests: real git, real Docker and small Mac programs, each
+# with an empty Nook of its own. They never touch ~/.nook or your apps.
+#
+# They run directly on the Mac, because they start containers and programs, so
+# this needs "Allow Mac jobs" in the repo's Settings in Nook.
+#
+# Passing doesn't update the Nook you are using. Run ./nook install for that.
+# A restart cancels every run, so a pipeline must not do it.
+name: Test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  server:
+    name: Server tests
+    runs-on: mac
+    timeout-minutes: 15
+    steps:
+      - name: Check that Docker is running
+        run: |
+          # Without it, the Docker tests would be left out and this would still pass
+          docker info --format 'Docker {{.ServerVersion}}' || { echo "Docker isn't running. Open Docker Desktop, then run this again."; exit 1; }
+      - name: Install what Nook needs
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt
+          .venv/bin/python --version
+      - name: Test
+        run: .venv/bin/python tests/run.py

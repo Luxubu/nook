@@ -71,17 +71,25 @@ class Harness(unittest.TestCase):
                 return http("GET", URL + "/api/status")[0] == 200
             except OSError:
                 return False
-        wait(up, 20, "for the server")
+        try:
+            wait(up, 20, "for the server")
+        except AssertionError:
+            cls.p.kill()     # nothing else would stop it: tearDownClass doesn't run after this
+            cls.p.wait()
+            raise
 
     @classmethod
     def tearDownClass(cls):
-        for r in api("GET", "/overview")["repos"]:
-            api("DELETE", f"/repos/{r['name']}")
-        if HAS_DOCKER:
-            subprocess.run(["docker", "volume", "rm", "-f", f"{cls.prefix()}-1-data"], capture_output=True)
-        cls.p.send_signal(signal.SIGTERM)
-        cls.p.wait(20)
-        cls.err.close()
+        try:
+            for r in api("GET", "/overview")["repos"]:
+                api("DELETE", f"/repos/{r['name']}")
+            if HAS_DOCKER:
+                subprocess.run(["docker", "volume", "rm", "-f", f"{cls.prefix()}-1-data"], capture_output=True)
+            cls.p.send_signal(signal.SIGTERM)
+            cls.p.wait(20)
+        finally:
+            cls.p.kill()     # does nothing if it has already stopped
+            cls.err.close()
         log = (cls.tmp / "server.log").read_text()
         shutil.rmtree(cls.tmp)
         assert "Traceback" not in log, log
