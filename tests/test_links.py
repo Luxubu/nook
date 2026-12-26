@@ -3,6 +3,8 @@ import json
 import os
 import shutil
 import signal
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -15,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-from nookd import cloudflare, config, db, deploy, keychain, links, monitor, server, tunnel
+from nookd import cloudflare, config, db, deploy, keychain, links, monitor, outside, server, tunnel
 
 KEY, TEAM = "cfut_" + "a1B2" * 10, "sam.cloudflareaccess.com"
 
@@ -57,6 +59,8 @@ class Account(BaseHTTPRequestHandler):
         if me.rule and (said := me.rule(method, path, body)):
             return self.no(*said)
         part = path.split("/")
+        if len(part) == 3 and part[1] == "zones":
+            return self.yes({"id": part[2], "name_servers": ["ann.ns.example", "bob.ns.example"]})
         kind = next((k for k in ("dns_records", "apps", "identity_providers", "cfd_tunnel") if k in part), None)
         store = {"dns_records": me.dns, "apps": me.apps, "identity_providers": me.idps, "cfd_tunnel": me.tunnels}.get(kind)
         if store is None:
@@ -461,6 +465,54 @@ class Links(unittest.TestCase):
         with self.assertRaises(links.LinkError) as e:
             links.share(self.app, "shop", ["a@b.co"])
         return str(e.exception)
+
+
+class Outside(unittest.TestCase):
+    """Asking the domain's own name servers, against one that answers what the test wants."""
+
+    def setUp(self):
+        self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.s.bind(("127.0.0.1", 0))
+        self.addCleanup(self.s.close)
+        p = mock.patch.object(outside, "PORT", self.s.getsockname()[1])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def ask(self, make):
+        def once():
+            q, who = self.s.recvfrom(512)
+            self.asked = q
+            self.s.sendto(make(q), who)
+        t = threading.Thread(target=once)
+        t.start()
+        try:
+            return outside.look_up("shop.example.com", ["127.0.0.1"])
+        finally:
+            t.join(5)
+
+    def reply(self, flags, *records):
+        return lambda q: q[:2] + struct.pack(">HHHHH", flags, 1, len(records), 0, 0) + q[12:] + b"".join(b"\xc0\x0c" + struct.pack(">HHIH", kind, 1, 300, len(d)) + d for kind, d in records)
+
+    def test_live(self):
+        alias = (5, b"\x01x\xc0\x11")
+        self.assertEqual(self.ask(self.reply(0x8400, alias, (1, bytes([104, 16, 0, 1])), (1, bytes([104, 16, 0, 2])))), ["104.16.0.1", "104.16.0.2"])
+        self.assertIn(b"\x04shop\x07example\x03com\x00\x00\x01\x00\x01", self.asked)
+
+    def test_not_live_yet(self):
+        self.assertEqual(self.ask(self.reply(0x8403)), [])
+
+    def test_no_use(self):
+        self.assertIsNone(self.ask(self.reply(0x8405)))                                          # refused
+        self.assertIsNone(self.ask(lambda q: b"\0\0" if q[:2] != b"\0\0" else b"\1\1"))          # cut short
+        self.assertIsNone(self.ask(lambda q: bytes([q[0] ^ 1]) + self.reply(0x8400)(q)[1:]))     # meant for someone else
+        self.assertIsNone(outside.look_up("shop.example.com", []))
+
+    def test_when_the_macs_own_network_is_asked(self):
+        """Only if the name servers can't be reached, and not right away: it would remember a "no"."""
+        for found, patient, visits in (([], True, []), ([], False, []), (None, True, []), (None, False, [("h",)]), (["192.0.2.1", "192.0.2.2"], True, [("h", "192.0.2.1"), ("h", "192.0.2.2")])):
+            with mock.patch.object(config, "OUTSIDE", None), mock.patch.object(outside, "look_up", return_value=found), mock.patch.object(outside, "visit", return_value=None) as visit:
+                self.assertIsNone(links._visit("h", ["ns"], patient))
+                self.assertEqual([c.args for c in visit.call_args_list], visits)
 
 
 @unittest.skipUnless(shutil.which("cloudflared"), "cloudflared isn't installed")

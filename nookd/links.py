@@ -8,17 +8,15 @@ import re
 import secrets
 import threading
 import time
-import urllib.error
-import urllib.request
 from urllib.parse import urlsplit
 
-from . import cloudflare, config, db, keychain, monitor, tunnel
+from . import cloudflare, config, db, keychain, monitor, outside, tunnel
 from .cloudflare import CloudflareError, Refused, change
 
 MOST = 50                         # emails for one app
 _lock = threading.RLock()         # one change at Cloudflare at a time
 _steps, _off = {}, set()          # by link: what it is doing, and which were turned off meanwhile
-TEST = {"for": 90, "every": 2}    # seconds
+TEST = {"for": 90, "every": 2, "patient": 30}    # seconds
 
 
 class LinkError(Exception):
@@ -231,20 +229,17 @@ def _make(id_):
     db.update("links", id_, dns_id=change(key, "POST", f"/zones/{row['zone']}/dns_records", {
         "type": "CNAME", "name": host, "content": f"{to}.cfargotunnel.com", "proxied": True, "ttl": 1, "comment": "Made by Nook"})["id"])
     _say(id_, "Testing it from the outside…")
-    _test(id_, host, row["team"])
+    _test(id_, host, row["team"], cloudflare.ask(key, f"/zones/{row['zone']}")["result"].get("name_servers") or [])
 
 
-def _visit(host):
-    """What a stranger gets: (status, where they are sent). None if there is no answer."""
-    url = f"{config.OUTSIDE}/{host}" if config.OUTSIDE else f"https://{host}/"
-    try:
-        with cloudflare.stay.open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Nook)", "Accept": "text/html"}), timeout=10) as r:
-            return r.status, None
-    except urllib.error.HTTPError as e:
-        with e:
-            return e.code, e.headers.get("Location")
-    except OSError:
-        return None
+def _visit(host, servers, patient):
+    """What a stranger gets there, or None. `patient`: rather nothing than asking this Mac's own network too early."""
+    if config.OUTSIDE:
+        return outside.visit(host)
+    found = outside.look_up(host, servers)
+    if found is None:         # this network doesn't let Nook ask them
+        return None if patient else outside.visit(host)
+    return next((said for address in found if (said := outside.visit(host, address))), None)
 
 
 def _asks(answer, team):
@@ -253,21 +248,21 @@ def _asks(answer, team):
     return bool(answer) and answer[0] in (302, 303, 307) and to.scheme == "https" and to.hostname == team
 
 
-def _test(id_, host, team):
-    end, last = time.time() + TEST["for"], None
+def _test(id_, host, team, servers):
+    began, last = time.time(), None
     while True:
         _say(id_, "Testing it from the outside…")
-        last = _visit(host) or last
+        last = _visit(host, servers, time.time() < began + TEST["patient"]) or last
         if _asks(last, team):
             return
         if last and last[0] < 300:
             raise LinkError("The address opened without asking for an email, so Nook turned it off.")
-        if time.time() > end:
+        if time.time() > began + TEST["for"]:
             break
         time.sleep(TEST["every"])
     if last:
         raise LinkError(f"Strangers didn't get Cloudflare's sign-in page (the answer was {last[0]}), so Nook turned the link off. Try again in a few minutes.")
-    raise LinkError(f"Nook couldn't open {host} to test it, so it turned the link off. If you opened that address before, your network may still remember that it didn't exist: wait half an hour, or choose another name.")
+    raise LinkError(f"Nook couldn't open {host} to test it, so it turned the link off. Check your internet connection and try again in a few minutes.")
 
 
 # ---------- turning off ----------

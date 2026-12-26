@@ -707,6 +707,7 @@ test('sharing an app with people you choose @every', async ({ page, nook }) => {
     const store = { dns_records: here.dns, apps: here.apps }[part.find((p) => p === 'dns_records' || p === 'apps') ?? ''], id = part.at(-1)!
     let result: any = []
     if (url.pathname === '/zones') result = [{ id: 'z', name: 'example.com', account: { id: 'acc', name: 'My account' } }]
+    else if (url.pathname === '/zones/z') result = { id: 'z', name_servers: [] }
     else if (id === 'organizations') result = { auth_domain: 'me.cloudflareaccess.com' }
     else if (id === 'verify') result = { status: 'active' }
     else if (id === 'identity_providers') result = [{ id: 'pin', type: 'onetimepin' }]
