@@ -207,3 +207,7 @@ web/build.sh
 Then reload the page. After changing the server, run `./nook install` again.
 
 `.venv/bin/python tests/run.py` tests the server. `tests/ui/run.sh` tests every screen in the engines of Chrome, Safari and Firefox, in a container with its own empty Nook. Nook runs both on every push to its own repo (`.nook/workflows/test.yml`), but that never updates the Nook you are using: a restart would cancel the very run that is testing it.
+
+## Licence
+
+Nook is under the [MIT licence](LICENSE). The fonts that come with it, Inter and IBM Plex Mono, are under the [SIL Open Font License](LICENSE-fonts.txt).
