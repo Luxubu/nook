@@ -679,7 +679,7 @@ test('connecting Cloudflare, and what can go wrong @every', async ({ page, nook 
     expect(JSON.stringify(await nook.api('GET', '/cloudflare'))).not.toContain(key)
     // the key is deleted at Cloudflare
     may.key = false; await main.getByRole('button', { name: 'Check again' }).click()
-    await expect(main.getByRole('alert')).toContainText("doesn't accept this key"); await expect(field).toBeVisible()
+    await expect(main.getByRole('alert')).toContainText("doesn't accept this key"); await expect(field).toBeVisible(); await expect(main.getByText('Nook can see these')).toHaveCount(0)
     await shot(page, 'links-problem')
     may.key = true; await main.getByRole('button', { name: 'Check again' }).click()
     await expect(main.getByRole('heading', { name: 'Connected to example.com' })).toBeVisible()

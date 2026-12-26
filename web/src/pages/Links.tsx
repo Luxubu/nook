@@ -91,10 +91,10 @@ function Connected({ c, set }: { c: Cloudflare; set: (c: Cloudflare) => void }) 
       {!c.key ? <div className="px-5 pb-5"><Notice>The key isn't in this Mac's Keychain. That's normal after restoring a backup on another Mac. Give Nook a new one below.</Notice></div> : <>
         {c.problem && <div className="px-5 pb-5"><Notice role="alert">{c.problem} <a className="link font-medium" href={TOKENS} target="_blank" rel="noopener">Your keys at Cloudflare</a></Notice></div>}
         {!c.problem && left !== null && left < 14 && <div className="px-5 pb-5"><Notice>{left > 0 ? `This key stops working on ${new Date(c.expires!).toLocaleDateString(undefined, { dateStyle: 'long' })}.` : 'This key has expired.'} Before then, disconnect and connect again with a new one.</Notice></div>}
-        <ul className="border-t" aria-label="What the key can see">{c.checks?.map((x) => (
+        {!!c.checks?.length && <><ul className="border-t" aria-label="What the key can see">{c.checks.map((x) => (
           <Row key={x.id} className="py-2.5">{x.ok ? <CircleCheck className="h-4 w-4 flex-shrink-0 text-ok" aria-hidden /> : <CircleX className="h-4 w-4 flex-shrink-0 text-bad" aria-hidden />}<div className="min-w-0 flex-1"><span className="font-medium">{x.name}</span><Sub><span>{x.needs}</span></Sub></div><span className="text-[13px] text-ink-muted">{x.ok ? 'Nook can see these' : x.off ? 'Not set up' : 'Not allowed'}</span></Row>
         ))}</ul>
-        <p className="border-t px-5 py-3 text-[13px] text-ink-muted">Nook only checked that it can see these. Whether the key may also change them will show when you share an app.</p>
+        <p className="border-t px-5 py-3 text-[13px] text-ink-muted">Nook only checked that it can see these. Whether the key may also change them will show when you share an app.</p></>}
       </>}
     </Card>
   )

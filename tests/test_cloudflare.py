@@ -191,7 +191,9 @@ class Connection(unittest.TestCase):
         Pretend.zones = [TWO]
         self.assertIn("can't see example.com any more", cloudflare.check()["problem"])
         Pretend.keys = set()
-        self.assertIn("doesn't accept this key", cloudflare.check()["problem"])
+        now = cloudflare.check()
+        self.assertIn("doesn't accept this key", now["problem"])
+        self.assertEqual(now["checks"], [])                                # no old ticks next to it
         self.assertEqual(keychain.read("Cloudflare"), KEY)                 # nothing is thrown away
 
     def test_cloudflare_away(self):

@@ -168,9 +168,9 @@ def check():
             return info()
         try:
             zone = next((z for z in domains(key) if z["id"] == now["zone"]), None)
-            found = _result(key, zone) if zone else {"problem": f"This key can't see {now['domain']} any more."}
+            found = _result(key, zone) if zone else {"checks": [], "problem": f"This key can't see {now['domain']} any more."}
         except Refused as e:
-            found = {"problem": str(e)}
+            found = {"checks": [], "problem": str(e)}     # what it could see before says nothing now
         monitor.set_setting("cloudflare", {**now, "checked": time.time(), **found})
     return info()
 
