@@ -3,5 +3,6 @@
   const system = matchMedia('(prefers-color-scheme: dark)')
   const set = () => { document.documentElement.dataset.theme = localStorage.getItem('nook-theme') || (system.matches ? 'dark' : 'light') }
   system.addEventListener('change', set)
+  addEventListener('storage', set) // chosen in another tab
   set()
 })()

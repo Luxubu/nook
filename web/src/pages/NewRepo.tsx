@@ -32,7 +32,7 @@ export default function NewRepo() {
             go(at(r.name))
           } catch (x) { setError(says(x)); setBusy(false); client.invalidateQueries({ queryKey: q.status().queryKey }) }
         }}>
-          <fieldset className="grid gap-2.5"><legend className="mb-2 text-[13px] font-medium">Start with</legend>
+          <fieldset className="grid gap-2.5"><legend className="mb-2 text-[14px] font-medium">Start with</legend>
             <Choice name="start" value="empty" now={start} set={setStart} title="Nothing" text="Push your own code to it" />
             <Choice name="start" value="import" now={start} set={setStart} title="An existing repo" text="Copy it from GitHub or from a folder on this Mac" />
             <Choice name="start" value="example" now={start} set={setStart} title="The example site" text="See tests and publishing work from start to finish" />

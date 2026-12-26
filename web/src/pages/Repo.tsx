@@ -36,7 +36,7 @@ export default function RepoLayout() {
           {!r.empty && <FolderLine repo={r.name} className="mt-2" />}
           <nav aria-label={r.name} className="-mb-px mt-3 flex gap-1 overflow-x-auto">
             {([['', 'Code'], ['commits', 'Commits'], ['branches', 'Branches'], ['pipelines', 'Pipelines'], ['apps', 'Apps'], ['settings', 'Settings']] as const).map(([k, t]) => (
-              <Link key={k} to={at(name, k && '/' + k)} aria-current={k === tab ? 'page' : undefined} className={cn('border-b-2 px-3 py-2 text-[13px] font-medium transition-colors duration-100 focus-visible:ring-inset', k === tab ? 'border-brand-500 text-ink' : 'border-transparent text-ink-muted hover:border-border-strong hover:text-ink')}>{t}</Link>
+              <Link key={k} to={at(name, k && '/' + k)} aria-current={k === tab ? 'page' : undefined} className={cn('border-b-2 px-3 py-2 text-[14px] font-medium transition-colors duration-100 focus-visible:ring-inset', k === tab ? 'border-brand-500 text-ink' : 'border-transparent text-ink-muted hover:border-border-strong hover:text-ink')}>{t}</Link>
             ))}
           </nav>
         </div>

@@ -18,7 +18,7 @@ const SPANS: [number | null, string][] = [[1, '1 hour'], [24, '24 hours'], [72, 
 function Span({ value, set, hint }: { value: number | null; set: (v: number | null) => void; hint: string }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor="span" className="block text-[13px] font-medium text-ink">Turn it off after</label>
+      <label htmlFor="span" className="block text-[14px] font-medium text-ink">Turn it off after</label>
       <select id="span" aria-describedby="span-h" value={value ?? ''} onChange={(e) => set(e.target.value ? Number(e.target.value) : null)} className={cn(field, 'h-9')}>{SPANS.map(([v, t]) => <option key={t} value={v ?? ''}>{t}</option>)}</select>
       <p id="span-h" className="text-xs text-ink-muted">{hint}</p>
     </div>
@@ -52,8 +52,8 @@ function ShareSheet({ a, before, close }: { a: AppBrief; before?: PublicLink; cl
 function People({ value, set }: { value: string; set: (v: string) => void }) {
   return (
     <div className="space-y-1.5">
-      <label htmlFor="people" className="block text-[13px] font-medium text-ink">Who can open it</label>
-      <textarea id="people" required rows={4} spellCheck={false} autoCapitalize="off" aria-describedby="people-h" placeholder={'you@example.com\nfriend@example.com'} className={cn(field, 'py-2 font-mono text-[13px]')} value={value} onChange={(e) => set(e.target.value)} />
+      <label htmlFor="people" className="block text-[14px] font-medium text-ink">Who can open it</label>
+      <textarea id="people" required rows={4} spellCheck={false} autoCapitalize="off" aria-describedby="people-h" placeholder={'you@example.com\nfriend@example.com'} className={cn(field, 'py-2 font-mono text-[14px]')} value={value} onChange={(e) => set(e.target.value)} />
       <p id="people-h" className="text-xs text-ink-muted">One email address on each line. Add your own, so you can test it.</p>
     </div>
   )
@@ -64,7 +64,7 @@ function ChangePeople({ l, close }: { l: PublicLink; close: (v?: boolean) => voi
   return (
     <FormSheet title={`Who can open ${l.host}`} yes="Save" close={close} save={async () => { try { await api('PATCH', `/links/${l.id}`, { emails: list(people) }); toast('Saved') } finally { await again(client) } }}>
       <People value={people} set={setPeople} />
-      <p className="text-[13px]">Nook doesn't write to them: send them the address yourself. If you remove someone, everybody has to sign in again.</p>
+      <p className="text-[14px]">Nook doesn't write to them: send them the address yourself. If you remove someone, everybody has to sign in again.</p>
     </FormSheet>
   )
 }
@@ -100,7 +100,7 @@ export function LinkCard({ l, tunnel, named }: { l: PublicLink; tunnel: { connec
           {l.state === 'off' && !l.left && !l.step && <Act small look="ghost" icon={X} act={async () => { await api('DELETE', `/links/${l.id}`); await again(client) }}>Dismiss</Act>}
         </div>
       </div>
-      {l.step && <p role="status" className="flex items-center gap-2 text-[13px] text-ink-secondary"><Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-run" aria-hidden />{l.step}</p>}
+      {l.step && <p role="status" className="flex items-center gap-2 text-[14px] text-ink-secondary"><Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin text-run" aria-hidden />{l.step}</p>}
       {l.state === 'on' && l.stopped && <Notice>The app is stopped. The link works again when you start it.</Notice>}
       {l.state === 'on' && !l.stopped && !tunnel.connected && <Notice>{tunnel.error ?? "This Mac isn't connected to Cloudflare right now. Nook keeps trying."}</Notice>}
       {l.state === 'on' && !l.stopped && tunnel.connected && (l.trouble ? <Notice tone="bad" role="alert">{l.trouble}</Notice> : l.down && <Notice>The app itself isn't answering, so visitors get an error after they sign in.</Notice>)}

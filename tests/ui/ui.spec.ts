@@ -800,7 +800,11 @@ test('search by keyboard, and the theme @every', async ({ page, nook }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const theme = () => page.evaluate(() => document.documentElement.dataset.theme)
   expect(await theme()).toBe('light')
-  await page.getByRole('button', { name: 'Switch theme' }).click()
+  const pick = page.getByRole('group', { name: 'Theme' })
+  await expect(pick.getByRole('radio', { name: 'Auto' })).toBeChecked()
+  await page.emulateMedia({ colorScheme: 'dark' }); await expect.poll(theme).toBe('dark') // it follows the Mac
+  await page.emulateMedia({ colorScheme: 'light' }); await expect.poll(theme).toBe('light')
+  await pick.getByText('Dark').click()
   expect(await theme()).toBe('dark')
   await page.reload()
   expect(await theme()).toBe('dark')

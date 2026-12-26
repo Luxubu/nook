@@ -34,7 +34,7 @@ export function CommitsPage() {
       <div className="flex flex-wrap items-center gap-3"><RefPicker r={r} page="/commits" path={path} />{path && <Path repo={r.name} refName={refName} path={path} />}</div>
       {!d ? error ? <Problem error={error} /> : <Loading rows={10} /> : <>
         {days.map(([day, list]) => (
-          <div key={day} className="space-y-2"><h2 className="text-[13px] font-medium text-ink-muted">{day}</h2>
+          <div key={day} className="space-y-2"><h2 className="text-[14px] font-medium text-ink-muted">{day}</h2>
             <Card><ul>{list.map((c) => <Row key={c.sha} className="py-2.5">{c.run ? <Link to={`/run/${c.run.id}`} className="rounded-full"><Mark s={c.run.status} /></Link> : <GitCommitHorizontal className="h-4 w-4 text-border-strong" aria-hidden />}<div className="min-w-0 flex-1"><Link className="quiet block truncate font-medium" to={at(r.name, `/commit/${c.sha}`)}>{c.subject}</Link><Sub><span>{c.author}</span><When t={c.time} /></Sub></div><Sha repo={r.name} sha={c.sha} /></Row>)}</ul></Card></div>
         ))}
         <Pager d={d} />
@@ -75,7 +75,7 @@ const Diff = memo(({ f, start }: { f: DiffFile; start: boolean }) => {
   return (
     <Card>
       <button type="button" aria-expanded={on} onClick={() => setOn(!on)} className={cn('flex w-full items-center gap-2.5 bg-surface-subtle px-4 py-2.5 text-left focus-visible:ring-inset', on && 'border-b')}>
-        <ChevronDown className={cn('h-4 w-4 flex-shrink-0 text-ink-muted transition-transform', !on && '-rotate-90')} aria-hidden /><Mono className="min-w-0 flex-1 text-[13px] font-medium [overflow-wrap:anywhere]">{f.old && `${f.old} → `}{f.path}</Mono>
+        <ChevronDown className={cn('h-4 w-4 flex-shrink-0 text-ink-muted transition-transform', !on && '-rotate-90')} aria-hidden /><Mono className="min-w-0 flex-1 text-[14px] font-medium [overflow-wrap:anywhere]">{f.old && `${f.old} → `}{f.path}</Mono>
         {f.status !== 'modified' && <Badge tone={f.status === 'deleted' ? 'bad' : 'idle'}>{f.status}</Badge>}<span className="text-xs tabular-nums"><span className="text-ok">+{f.adds}</span> <span className="text-bad">−{f.dels}</span></span>
       </button>
       {on && (f.binary ? <p className="px-4 py-3 text-ink-muted">This file isn't text.</p> : f.lines.length ? (

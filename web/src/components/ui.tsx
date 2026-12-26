@@ -19,7 +19,7 @@ type Look = 'primary' | 'outline' | 'ghost' | 'danger'
 const button = (look: Look, small?: boolean) => cn(
   'inline-flex flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors duration-100 active:translate-y-px',
   'disabled:pointer-events-none disabled:opacity-45 aria-busy:pointer-events-none aria-busy:opacity-60',
-  small ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[13px]',
+  small ? 'h-7 px-2.5 text-xs' : 'h-8 px-3 text-[14px]',
   look === 'primary' && 'bg-brand-600 text-white shadow-sm hover:bg-brand-700',
   look === 'outline' && 'border border-border-strong/80 bg-surface text-ink-secondary hover:bg-surface-muted hover:text-ink',
   look === 'ghost' && 'text-ink-secondary hover:bg-surface-muted hover:text-ink',
@@ -82,7 +82,7 @@ export function More({ label, items }: { label: string; items: MenuItem[] }) {
           e.preventDefault(); list.at(to % list.length)?.focus()
         }}>
         <div role="menu" aria-label={label}>{items.map(({ label: t, icon: Icon, act }) => (
-          <button key={t} type="button" role="menuitem" tabIndex={-1} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink focus:bg-surface-muted focus:text-ink focus-visible:ring-0"
+          <button key={t} type="button" role="menuitem" tabIndex={-1} className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] font-medium text-ink-secondary hover:bg-surface-muted hover:text-ink focus:bg-surface-muted focus:text-ink focus-visible:ring-0"
             onClick={async () => { box.current!.hidePopover(); try { await act() } catch (e) { toast(says(e), true) } }}>{Icon && <Icon className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />}{t}</button>
         ))}</div>
       </div>
@@ -93,7 +93,7 @@ export function More({ label, items }: { label: string; items: MenuItem[] }) {
 // ---------- layout ----------
 export const Card = ({ className, ...p }: React.HTMLAttributes<HTMLElement>) => <section className={cn('overflow-hidden rounded-xl border bg-surface shadow-card', className)} {...p} />
 export const Row = ({ className, ...p }: React.HTMLAttributes<HTMLLIElement>) => <li className={cn('flex items-center gap-3 px-4 py-3 [&:not(:first-child)]:border-t', className)} {...p} />
-export const Sub = ({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted [&>*:not(:first-child)]:before:mr-1.5 [&>*:not(:first-child)]:before:text-ink-muted/60 [&>*:not(:first-child)]:before:content-["·"]', className)} {...p} />
+export const Sub = ({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] text-ink-muted [&>*:not(:first-child)]:before:mr-1.5 [&>*:not(:first-child)]:before:text-ink-muted/60 [&>*:not(:first-child)]:before:content-["·"]', className)} {...p} />
 export const Page = ({ className, ...p }: React.HTMLAttributes<HTMLDivElement>) => <div className={cn('mx-auto w-full max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8', className)} {...p} />
 export function Head({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
   return <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-xl font-semibold tracking-tight">{title}</h1><div className="flex flex-wrap items-center gap-2">{children}</div></div>
@@ -113,7 +113,7 @@ export const SOFT: Record<Tone, string> = { ok: 'bg-ok-soft text-ok', bad: 'bg-b
 export const DOT: Record<Tone, string> = { ok: 'bg-emerald-500', bad: 'bg-red-500', warn: 'bg-amber-500', run: 'bg-brand-400', idle: 'bg-slate-400' }
 export const Badge = ({ tone, className, ...p }: React.HTMLAttributes<HTMLSpanElement> & { tone: Tone }) => <span className={cn('inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium', SOFT[tone], className)} {...p} />
 export const Dot = ({ tone, pulse, className, title }: { tone: Tone; pulse?: boolean; className?: string; title?: string }) => <span title={title} className={cn('inline-block h-2 w-2 flex-shrink-0 rounded-full', DOT[tone], pulse && 'animate-pulse', className)} />
-export const Notice = ({ tone = 'warn', className, ...p }: React.HTMLAttributes<HTMLDivElement> & { tone?: Tone }) => <div className={cn('rounded-lg px-3.5 py-2.5 text-[13px] leading-5 [overflow-wrap:anywhere]', SOFT[tone], className)} {...p} />
+export const Notice = ({ tone = 'warn', className, ...p }: React.HTMLAttributes<HTMLDivElement> & { tone?: Tone }) => <div className={cn('rounded-lg px-3.5 py-2.5 text-[14px] leading-5 [overflow-wrap:anywhere]', SOFT[tone], className)} {...p} />
 export const Mono = ({ className, ...p }: React.HTMLAttributes<HTMLElement>) => <code className={cn('font-mono text-[0.92em]', className)} {...p} />
 
 // ---------- waiting and problems ----------
@@ -147,8 +147,8 @@ export function Field({ label, hint, optional, className, mono, ...p }: FieldPro
   const id = useId()
   return (
     <div className={cn('space-y-1.5', className)}>
-      <label htmlFor={id} className="block text-[13px] font-medium text-ink">{label}{optional && <span className="font-normal text-ink-muted"> (optional)</span>}</label>
-      <input id={id} autoComplete="off" aria-describedby={hint ? id + 'h' : undefined} className={cn(field, 'h-9', mono && 'font-mono text-[13px]')} spellCheck={!mono} {...p} />
+      <label htmlFor={id} className="block text-[14px] font-medium text-ink">{label}{optional && <span className="font-normal text-ink-muted"> (optional)</span>}</label>
+      <input id={id} autoComplete="off" aria-describedby={hint ? id + 'h' : undefined} className={cn(field, 'h-9', mono && 'font-mono text-[14px]')} spellCheck={!mono} {...p} />
       {hint && <p id={id + 'h'} className="text-xs text-ink-muted">{hint}</p>}
     </div>
   )
@@ -157,7 +157,7 @@ export function Choice({ name, value, now, set, title, text, extra }: { name: st
   return (
     <label className={cn('flex cursor-pointer gap-3 rounded-lg border bg-surface p-3.5 transition-colors hover:border-brand-400', now === value && 'border-brand-500 ring-1 ring-brand-500')}>
       <input type="radio" name={name} value={value} checked={now === value} onChange={() => set(value)} className="mt-0.5 h-4 w-4 accent-brand-600" />
-      <span><span className="block font-medium">{title}</span><span className="block text-[13px] text-ink-muted">{text}</span>{extra}</span>
+      <span><span className="block font-medium">{title}</span><span className="block text-[14px] text-ink-muted">{text}</span>{extra}</span>
     </label>
   )
 }
@@ -171,12 +171,12 @@ export function Switch({ on, set, title, children }: { on: boolean; set: (v: boo
         onClick={async () => { if (busy !== null) return; setBusy(!on); try { await set(!on) } catch (e) { toast(says(e), true) } finally { setBusy(null) } }}>
         <span className={cn('absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform', now && 'translate-x-4')} />
       </button>
-      <div><div id={id} className="font-medium">{title}</div><div id={id + 'd'} className="text-[13px] text-ink-muted">{children}</div></div>
+      <div><div id={id} className="font-medium">{title}</div><div id={id + 'd'} className="text-[14px] text-ink-muted">{children}</div></div>
     </div>
   )
 }
 export function CopyLine({ text }: { text: string }) {
-  return <div className="flex items-center gap-2 rounded-lg border bg-surface-subtle py-1.5 pl-3 pr-1.5"><code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[12.5px]">{text}</code><CopyButton text={text} /></div>
+  return <div className="flex items-center gap-2 rounded-lg border bg-surface-subtle py-1.5 pl-3 pr-1.5"><code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1 font-mono text-[13px]">{text}</code><CopyButton text={text} /></div>
 }
 export const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast('Copied'), () => toast("Your browser didn't allow copying.", true))
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
@@ -199,7 +199,7 @@ export function Toasts() {
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2" role="status" aria-live="polite">
       {toasts.use().map((t) => (
-        <div key={t.id} className={cn('pointer-events-auto flex animate-rise items-start gap-2 rounded-lg border bg-surface px-3.5 py-3 text-[13px] font-medium shadow-modal', t.bad && 'border-bad/40 text-bad')}>
+        <div key={t.id} className={cn('pointer-events-auto flex animate-rise items-start gap-2 rounded-lg border bg-surface px-3.5 py-3 text-[14px] font-medium shadow-modal', t.bad && 'border-bad/40 text-bad')}>
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t.text}</span><button aria-label="Close message" className="rounded text-ink-muted hover:text-ink" onClick={() => drop(t.id)}><X className="h-4 w-4" /></button>
         </div>
       ))}

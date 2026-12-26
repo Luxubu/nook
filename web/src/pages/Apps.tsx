@@ -38,7 +38,7 @@ export function AppCard({ a, flat }: { a: AppFull; flat?: boolean }) {
         }}>Remove</Act>
       </div>
       <AppLinkCard app={a.id} />
-      {old.length > 0 && <div className="space-y-2"><h3 className="text-[13px] font-medium text-ink-muted">Versions</h3>
+      {old.length > 0 && <div className="space-y-2"><h3 className="text-[14px] font-medium text-ink-muted">Versions</h3>
         <ul className="overflow-hidden rounded-lg border bg-surface">{old.map((v) => (
           <Row key={v.id} className="px-3 py-2"><Mark s={v.status === 'ready' ? 'success' : v.status === 'failed' ? 'failed' : 'running'} /><div className="min-w-0 flex-1"><Link className="quiet block truncate font-medium" to={`/run/${v.run_id}`}>{v.message}</Link><Sub><span>#{v.number}</span><When t={v.created} />{v.error && <span>{v.error}</span>}</Sub></div>
             {v.id === a.release_id ? <Badge tone="ok">Current</Badge> : v.status === 'ready' && <Act small act={async () => { if (await ask({ title: `Go back to version #${v.number}?`, text: "The app restarts with that version. If it doesn't start, the current one comes back.", yes: 'Use this version' })) await act('rollback', 'Switching…', { release: v.id }) }}>Use this version</Act>}</Row>
@@ -71,7 +71,7 @@ export function AppsPage() {
     <Page>
       <Head title="Apps"><Link className={button('outline')} to="/apps/links"><Globe className="h-3.5 w-3.5" aria-hidden />Public links</Link><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
       <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
-        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-[15px] font-semibold">{head}</b><Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
+        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-base font-semibold">{head}</b><Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
         <div className="flex flex-wrap gap-2">
           <Act small icon={d.alerts ? Bell : BellOff} act={async () => { await api('PUT', '/watch/alerts', { on: !d.alerts }); toast(d.alerts ? 'Notifications are off' : 'Nook will tell you when an app goes down'); await refresh(client) }}>Mac notifications {d.alerts ? 'on' : 'off'}</Act>
           {d.alerts && <Act small act={async () => { await api('POST', '/watch/test'); toast("Sent. If you don't see it, allow notifications for Script Editor in System Settings.") }}>Send a test</Act>}
@@ -92,7 +92,7 @@ export function AppsPage() {
           }}>Hide</Act>}</div>
         {opened.has('off') && list(off)}</div>}
       {hidden > 0 && <Button small look="ghost" onClick={() => { hiddenToo = !hiddenToo; redraw((n) => n + 1) }}>{hiddenToo ? 'Leave out' : 'Show'} {hidden} hidden</Button>}
-      {d.events.length > 0 && <div className="space-y-3"><H2>Recent changes</H2><Card><ul>{d.events.map((e) => <Row key={e.id} className="py-2.5"><Dot tone={WATCH[e.state][1]} /><div className="min-w-0 flex-1">{e.name} {{ up: 'started running', down: 'went down', stopped: 'was stopped' }[e.state]}{e.state === 'down' && e.note && <p className="text-[13px] text-ink-muted">{e.note}</p>}</div><span className="text-[13px] text-ink-muted"><When t={e.at} /></span></Row>)}</ul></Card></div>}
+      {d.events.length > 0 && <div className="space-y-3"><H2>Recent changes</H2><Card><ul>{d.events.map((e) => <Row key={e.id} className="py-2.5"><Dot tone={WATCH[e.state][1]} /><div className="min-w-0 flex-1">{e.name} {{ up: 'started running', down: 'went down', stopped: 'was stopped' }[e.state]}{e.state === 'down' && e.note && <p className="text-[14px] text-ink-muted">{e.note}</p>}</div><span className="text-[14px] text-ink-muted"><When t={e.at} /></span></Row>)}</ul></Card></div>}
     </Page>
   )
 }
@@ -108,9 +108,9 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
           <ChevronRight className={cn('h-4 w-4 flex-shrink-0 text-ink-muted transition-transform duration-100', on && 'rotate-90')} aria-hidden />
           <span className="min-w-0"><span className="block truncate font-medium">{i.name}</span>
             <Sub><span>{KIND[i.kind]}</span>{i.repo && i.repo !== i.name && <span>{i.repo}</span>}{parts.length > 1 && <span>{parts.length} containers</span>}{i.state === 'up' && i.mem && <span>{memory(i.mem)} memory</span>}{i.kind === 'background' && i.seen && <span>active <When t={i.seen} /></span>}{i.state === 'up' && i.ms != null && <span>answered in {i.ms} ms</span>}{i.hidden && <span>Hidden</span>}</Sub>
-            {i.state === 'down' && i.note && <span className="block text-[13px] text-bad">{i.note}</span>}</span>
+            {i.state === 'down' && i.note && <span className="block text-[14px] text-bad">{i.note}</span>}</span>
         </button>
-        <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[13px]">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
+        <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
         {i.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{i.busy.replace('…', '')}</Badge> : <Badge tone={WATCH[i.state][1]}><Dot tone={WATCH[i.state][1]} pulse={i.state === 'updating'} className="h-1.5 w-1.5" />{WATCH[i.state][0]}</Badge>}
       </div>
       {on && <div className="space-y-4 border-t bg-surface-subtle px-4 py-4 sm:pl-11">
@@ -118,7 +118,7 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
         {i.note && !['stopped', 'down'].includes(i.state) && <Notice>{i.note}</Notice>}
         <Sub><span>{i.kind === 'site' && i.state === 'up' ? 'Watched without problems since' : SINCE[i.state]} <When t={i.since} /></span>{i.state === 'up' && i.cpu != null && <span>{i.cpu}% of one processor core</span>}</Sub>
         {code && <FolderLine repo={code} />}
-        {i.kind === 'background' && <p className="text-[13px] text-ink-muted">Nook only watches this one: it can't start or stop it, and doesn't read what it writes. <Link className="link font-medium" to={at(i.repo!, '', { path: i.folder })}>See its code</Link></p>}
+        {i.kind === 'background' && <p className="text-[14px] text-ink-muted">Nook only watches this one: it can't start or stop it, and doesn't read what it writes. <Link className="link font-medium" to={at(i.repo!, '', { path: i.folder })}>See its code</Link></p>}
         <Doing i={i} />
         {i.kind === 'nook' ? app && <AppCard a={app} flat /> : i.kind === 'docker' && <ul className="overflow-hidden rounded-lg border bg-surface">{parts.map((c) => <Row key={c.container} className="px-3 py-2"><Dot tone={WATCH[c.state][1]} /><div className="min-w-0 flex-1"><span className="font-medium">{c.name}</span><Sub><span>{WATCH[c.state][0]}</span>{c.container !== c.name && <Mono>{c.container}</Mono>}</Sub></div><Act small look="ghost" icon={ScrollText} aria-label={`Logs of ${c.name}`} act={async () => { showLog(c.container, (await get<{ text: string }>(`/watch/log${qs({ key: i.key, container: c.container })}`)).text) }}>Logs</Act></Row>)}</ul>}
         <div className="flex flex-wrap gap-2">
@@ -142,11 +142,11 @@ function ProgramRow({ p }: { p: Program }) {
         <AppWindow className="h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden />
         <div className="min-w-[12rem] flex-1"><Link className="quiet font-medium" to={at(p.repo, '', { path: p.folder || (p.path ?? '').split('/').slice(0, -1).join('/') })}>{p.name}</Link>
           <Sub><span>{p.kind === 'open' ? 'Xcode project' : 'Program'}</span><span>{p.repo}</span>{up && p.since && <span>started <When t={p.since} /></span>}</Sub>
-          {p.about && <p className="mt-0.5 text-[13px] text-ink-secondary">{p.about}</p>}</div>
+          {p.about && <p className="mt-0.5 text-[14px] text-ink-secondary">{p.about}</p>}</div>
         {p.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{p.busy.replace('…', '')}</Badge> : p.state !== 'stopped' && <Badge tone="ok"><Dot tone="ok" className="h-1.5 w-1.5" />Running</Badge>}
         {p.kind === 'open' ? <Act small icon={AppWindow} aria-label={`Open ${p.name} in Xcode`} act={() => act('open')}>Open in Xcode</Act>
           : up ? <Act small icon={Square} disabled={!!p.busy} aria-label={`Stop ${p.name}`} act={() => act('stop')}>Stop</Act>
-            : p.state === 'elsewhere' ? <span className="text-[13px] text-ink-muted">Started outside Nook</span>
+            : p.state === 'elsewhere' ? <span className="text-[14px] text-ink-muted">Started outside Nook</span>
               : p.locked ? <Link className={button('outline', true)} to={at(p.repo, '/settings') + '#buttons'}>Allow in Settings</Link>
                 : <Act small icon={Play} disabled={!!p.busy} aria-label={`Start ${p.name}`} act={() => act('start')}>Start</Act>}
       </div>
@@ -173,7 +173,7 @@ function Doing({ i }: { i: Watched }) {
         {can && (i.state === 'stopped' ? <Act look="primary" icon={Play} disabled={off} act={() => act('start')}>Start</Act> : <><Act icon={RotateCcw} disabled={off} act={() => act('restart')}>Restart</Act><Act icon={Square} disabled={off} act={() => act('stop')}>Stop</Act></>)}
         {i.buttons.map((b) => <Act key={b.repo + b.name} disabled={off} act={async () => { if (!b.confirm || (await ask({ title: `${b.name}?`, text: b.confirm, yes: b.name }))) await send({ action: 'button', repo: b.repo, sha: b.sha, button: b.name }) }}>{b.name}</Act>)}
       </div>}
-      {i.locked.map((l) => <div key={l.repo} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-3.5 py-2.5 text-[13px]"><span className="text-ink-secondary">{l.names.length ? `${l.repo} has its own buttons for this app: ${l.names.join(', ')}.` : `${l.repo} has its own way to start and stop this app.`}</span><Link className={button('outline', true)} to={at(l.repo, '/settings') + '#buttons'}>Allow in Settings</Link></div>)}
+      {i.locked.map((l) => <div key={l.repo} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-surface px-3.5 py-2.5 text-[14px]"><span className="text-ink-secondary">{l.names.length ? `${l.repo} has its own buttons for this app: ${l.names.join(', ')}.` : `${l.repo} has its own way to start and stop this app.`}</span><Link className={button('outline', true)} to={at(l.repo, '/settings') + '#buttons'}>Allow in Settings</Link></div>)}
     </>
   )
 }

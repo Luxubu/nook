@@ -8,7 +8,7 @@ import { bare, cn } from '../lib/format'
 import { at } from '../lib/links'
 import { RUN, WATCH } from './status'
 import { anyOpen, open } from './ui'
-import { switchTheme } from './Layout'
+import { setTheme } from '../lib/theme'
 
 interface Entry { id: string; group: string; label: string; note?: string; icon: LucideIcon; go: string | (() => void); more?: boolean }
 
@@ -38,7 +38,7 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
     for (const p of watch?.programs ?? []) out.push({ id: p.key, group: 'Apps', label: p.name, note: p.state === 'stopped' ? 'Open when needed' : 'Running', icon: AppWindow, go: '/apps' })
     for (const r of data?.runs ?? []) out.push({ id: 'u' + r.id, group: 'Recent runs', label: r.message, note: `${r.repo} #${r.number}, ${RUN[r.status][0].toLowerCase()}`, icon: Activity, go: `/run/${r.id}` })
     out.push({ id: 'p1', group: 'Go to', label: 'Repos', icon: FolderGit2, go: '/' }, { id: 'p2', group: 'Go to', label: 'Runs', icon: Activity, go: '/runs' }, { id: 'p3', group: 'Go to', label: 'Apps', icon: Boxes, go: '/apps' }, { id: 'p6', group: 'Go to', label: 'Backup', icon: Archive, go: '/backup' },
-      { id: 'p4', group: 'Go to', label: 'New repo', icon: Plus, go: '/new' }, { id: 'p5', group: 'Go to', label: 'Switch theme', icon: Moon, go: switchTheme })
+      { id: 'p4', group: 'Go to', label: 'New repo', icon: Plus, go: '/new' }, ...([['auto', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const).map(([t, label]) => ({ id: 'theme-' + t, group: 'Theme', label, icon: Moon, go: () => setTheme(t), more: true })))
     return out
   }, [data, watch])
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
@@ -50,7 +50,7 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
     <div>
       <div className="flex items-center gap-3 border-b px-4"><Search className="h-4 w-4 text-ink-muted" aria-hidden />
         <input autoFocus role="combobox" aria-expanded aria-controls="found" aria-activedescendant={hits[now] && 'f' + now} aria-label="Search repos, runs and apps" placeholder="Search repos, runs and apps" autoComplete="off" spellCheck={false} value={text}
-          className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-muted focus-visible:ring-0"
+          className="h-12 flex-1 bg-transparent text-base outline-none placeholder:text-ink-muted focus-visible:ring-0"
           onChange={(e) => { setText(e.target.value); setOn(0) }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setOn((now + 1) % (hits.length || 1)) }
@@ -60,9 +60,9 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
       <ul id="found" ref={list} role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
         {hits.map((e, i) => (
           <li key={e.id} role="presentation">
-            {e.group !== hits[i - 1]?.group && <div className="px-2.5 pb-1 pt-2.5 text-[11px] font-semibold text-ink-muted" aria-hidden>{e.group}</div>}
+            {e.group !== hits[i - 1]?.group && <div className="px-2.5 pb-1 pt-2.5 text-[12px] font-semibold text-ink-muted" aria-hidden>{e.group}</div>}
             <div id={'f' + i} role="option" aria-selected={i === now} onMouseMove={() => i !== now && setOn(i)} onClick={() => run(e)} className={cn('flex h-9 cursor-pointer items-center gap-3 rounded-lg px-2.5', i === now && 'bg-run-soft')}>
-              <e.icon className="h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden /><span className="truncate font-medium">{e.label}</span><span className="min-w-0 flex-1 truncate text-[13px] text-ink-muted">{e.note}</span>{i === now && <CornerDownLeft className="h-3.5 w-3.5 text-ink-muted" aria-hidden />}
+              <e.icon className="h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden /><span className="truncate font-medium">{e.label}</span><span className="min-w-0 flex-1 truncate text-[14px] text-ink-muted">{e.note}</span>{i === now && <CornerDownLeft className="h-3.5 w-3.5 text-ink-muted" aria-hidden />}
             </div>
           </li>
         ))}

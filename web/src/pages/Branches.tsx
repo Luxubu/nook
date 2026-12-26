@@ -51,7 +51,7 @@ export function BranchesPage() {
           <p>To try something without touching {d.into}, push it to another branch. It's tested there, and you can look it over and merge it here.</p>
           <div className="w-full text-left"><CopyLine text="git switch -c my-change" /></div><div className="w-full text-left"><CopyLine text="git push -u origin my-change" /></div>
         </Empty>}
-      {done.length > 0 && <section className="space-y-2"><H2>Already in {d.into}</H2><p className="text-[13px] text-ink-muted">These have nothing new, so they can be deleted.</p><Card><ul>{done.map(row)}</ul></Card></section>}
+      {done.length > 0 && <section className="space-y-2"><H2>Already in {d.into}</H2><p className="text-[14px] text-ink-muted">These have nothing new, so they can be deleted.</p><Card><ul>{done.map(row)}</ul></Card></section>}
     </>
   )
 }
@@ -71,7 +71,7 @@ export function ReviewPage() {
       {d.runs.length > 0 && <section className="space-y-2"><H2>Tests</H2><Card><ul>{d.runs.map((x) => <RunRow key={x.id} r={x} repo={false} />)}</ul></Card></section>}
       {d.commits.length > 0 && <section className="space-y-2"><H2>Commits</H2>
         <Card><ul>{d.commits.map((c) => <Row key={c.sha} className="py-2.5">{c.run ? <Link to={`/run/${c.run.id}`} className="rounded-full"><Mark s={c.run.status} /></Link> : <GitCommitHorizontal className="h-4 w-4 text-border-strong" aria-hidden />}<div className="min-w-0 flex-1"><Link className="quiet block truncate font-medium" to={at(r.name, `/commit/${c.sha}`)}>{c.subject}</Link><Sub><span>{c.author}</span><When t={c.time} /></Sub></div><Sha repo={r.name} sha={c.sha} /></Row>)}</ul></Card>
-        {d.ahead > d.commits.length && <p className="text-[13px] text-ink-muted">Only the newest {d.commits.length} are listed. <Link className="link" to={at(r.name, '/commits', { ref: branch })}>See the full history</Link></p>}</section>}
+        {d.ahead > d.commits.length && <p className="text-[14px] text-ink-muted">Only the newest {d.commits.length} are listed. <Link className="link" to={at(r.name, '/commits', { ref: branch })}>See the full history</Link></p>}</section>}
       {d.ahead > 0 && d.base && <What repo={r.name} from={d.base} to={d.sha} />}
     </>
   )
@@ -116,7 +116,7 @@ function Merge({ r, d }: { r: Repo; d: Review }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <Act look={d.tests === 'failed' ? 'danger' : 'primary'} icon={GitMerge} act={merge}>Merge into {d.into}</Act>
         {d.together && <Act icon={FlaskConical} act={together}>Test together</Act>}
-        <label className="flex cursor-pointer items-center gap-2 text-[13px] text-ink-secondary"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={tidy} onChange={(e) => setTidy(e.target.checked)} />Delete this branch afterwards</label>
+        <label className="flex cursor-pointer items-center gap-2 text-[14px] text-ink-secondary"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={tidy} onChange={(e) => setTidy(e.target.checked)} />Delete this branch afterwards</label>
       </div>
     </Panel>
   )

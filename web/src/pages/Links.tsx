@@ -55,17 +55,17 @@ function Connect({ again, set }: { again: boolean; set: (c: Cloudflare) => void 
         <div className="space-y-1"><h2 className="text-base font-semibold">{again ? 'Give Nook a new key' : 'Connect Cloudflare'}</h2>
           <p className="text-ink-muted">Connecting puts nothing online. You need a domain on Cloudflare, and Zero Trust set up in that account. Zero Trust has a free plan.</p></div>
         <div className="space-y-2">
-          <h3 className="text-[13px] font-medium">1. Make a key for Nook</h3>
+          <h3 className="text-[14px] font-medium">1. Make a key for Nook</h3>
           <p className="text-ink-secondary">Cloudflare calls it an API token. Its page opens with the permissions filled in: check them, choose only the account and the domain you want to use, and create the token.</p>
           <a className={button('outline')} href={MAKE} target="_blank" rel="noopener"><Globe className="h-3.5 w-3.5" aria-hidden />Make a key at Cloudflare</a>
-          <details className="text-[13px]"><summary className="w-fit cursor-pointer rounded font-medium text-ink-secondary hover:text-ink">The permissions it needs</summary>
+          <details className="text-[14px]"><summary className="w-fit cursor-pointer rounded font-medium text-ink-secondary hover:text-ink">The permissions it needs</summary>
             <ul className="mt-2 space-y-1 text-ink-secondary">{RIGHTS.map(([id, , where, what, how]) => <li key={id}>{where} · {what} · <b className="font-medium">{how}</b></li>)}</ul></details>
         </div>
         <div className="space-y-2">
-          <h3 className="text-[13px] font-medium">2. Give it to Nook</h3>
+          <h3 className="text-[14px] font-medium">2. Give it to Nook</h3>
           <Field label="Cloudflare key" type="password" autoComplete="off" mono required value={key} onChange={(e) => { setKey(e.target.value); setDomains([]); setZone('') }} hint="It's kept in this Mac's Keychain, not in Nook's own data or its backups." />
         </div>
-        {domains.length > 0 && <fieldset className="space-y-2"><legend className="mb-1.5 text-[13px] font-medium">Which domain should your apps use?</legend>
+        {domains.length > 0 && <fieldset className="space-y-2"><legend className="mb-1.5 text-[14px] font-medium">Which domain should your apps use?</legend>
           {domains.map((d) => <Choice key={d.id} name="zone" value={d.id} now={zone} set={setZone} title={d.name} text={accounts > 1 ? d.account : `Such as recipe-box.${d.name}`} />)}</fieldset>}
         {error && <Notice tone="bad" role="alert">{error}</Notice>}
         <Button type="submit" look="primary" aria-busy={busy || undefined}>{busy ? 'Asking Cloudflare…' : 'Connect'}</Button>
@@ -97,9 +97,9 @@ function Connected({ c, set }: { c: Cloudflare; set: (c: Cloudflare) => void }) 
         {c.problem && <div className="px-5 pb-5"><Notice role="alert">{c.problem} <a className="link font-medium" href={TOKENS} target="_blank" rel="noopener">Your keys at Cloudflare</a></Notice></div>}
         {!c.problem && left !== null && left < 14 && <div className="px-5 pb-5"><Notice>{left > 0 ? `This key stops working on ${new Date(c.expires!).toLocaleDateString(undefined, { dateStyle: 'long' })}.` : 'This key has expired.'} Before then, disconnect and connect again with a new one.</Notice></div>}
         {!!c.checks?.length && <><ul className="border-t" aria-label="What the key can see">{c.checks.map((x) => (
-          <Row key={x.id} className="py-2.5">{x.ok ? <CircleCheck className="h-4 w-4 flex-shrink-0 text-ok" aria-hidden /> : <CircleX className="h-4 w-4 flex-shrink-0 text-bad" aria-hidden />}<div className="min-w-0 flex-1"><span className="font-medium">{x.name}</span><Sub><span>{x.needs}</span></Sub></div><span className="text-[13px] text-ink-muted">{x.ok ? 'Nook can see these' : x.off ? 'Not set up' : 'Not allowed'}</span></Row>
+          <Row key={x.id} className="py-2.5">{x.ok ? <CircleCheck className="h-4 w-4 flex-shrink-0 text-ok" aria-hidden /> : <CircleX className="h-4 w-4 flex-shrink-0 text-bad" aria-hidden />}<div className="min-w-0 flex-1"><span className="font-medium">{x.name}</span><Sub><span>{x.needs}</span></Sub></div><span className="text-[14px] text-ink-muted">{x.ok ? 'Nook can see these' : x.off ? 'Not set up' : 'Not allowed'}</span></Row>
         ))}</ul>
-        <p className="border-t px-5 py-3 text-[13px] text-ink-muted">Nook only checked that it can see these. If the key may not change them, Nook tells you when you share an app.</p></>}
+        <p className="border-t px-5 py-3 text-[14px] text-ink-muted">Nook only checked that it can see these. If the key may not change them, Nook tells you when you share an app.</p></>}
       </>}
     </Card>
   )

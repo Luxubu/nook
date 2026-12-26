@@ -47,7 +47,7 @@ export function FolderLine({ repo, className }: { repo: string; className?: stri
   const f = d.folders[0], [text, warn] = f ? news(f) : ['', false], more = d.folders.length - 1, fine = !!f && text === FINE
   const details = () => open((close) => <Folders repo={repo} close={() => close()} />, 'max-w-2xl')
   return (
-    <div role="group" aria-label="Folder on this Mac" className={cn('flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-muted', className)}>
+    <div role="group" aria-label="Folder on this Mac" className={cn('flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 text-[14px] text-ink-muted', className)}>
       <span className="flex min-w-0 items-center gap-1.5"><FolderGit2 className="h-4 w-4 flex-shrink-0" aria-hidden />{f ? <><span className="sr-only">Work in</span><Mono className="min-w-0 text-ink [overflow-wrap:anywhere]">{f.shown}</Mono></> : <span>{d.others.length ? 'No folder here pushes to Nook yet' : 'No folder on this Mac yet'}</span>}</span>
       {f && <span title={fine ? FINE : undefined} className={cn(warn && 'font-medium text-warn')}>{f.branch && <Mono>{f.branch}</Mono>}{fine ? <><CheckCircle2 className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-ok" aria-hidden /><span className="sr-only">: {text}</span></> : <>{f.branch && ' · '}{text}</>}</span>}
       {f && <PushesElsewhere f={f} />}
@@ -67,12 +67,12 @@ function Folders({ repo, close }: { repo: string; close: () => void }) {
   if (!d) return null
   return (
     <Sheet title={`${repo} on this Mac`} foot={<><Button onClick={() => settings(d)}>Folder settings</Button><Button look="primary" onClick={close}>Close</Button></>}>
-      {d.folders.length > 0 ? <div className="space-y-2"><H2>Work here</H2><ul className="overflow-hidden rounded-lg border">{d.folders.map((f) => <Row key={f.path} className="flex-wrap"><div className="min-w-0 flex-1 basis-96"><Where f={f} /><p className="text-[13px] text-ink-muted">{f.branch && <><Mono>{f.branch}</Mono> · </>}{news(f)[0]}</p><p className="text-[13px]"><PushesElsewhere f={f} /></p></div><Open path={f.path} d={d} /></Row>)}</ul></div>
+      {d.folders.length > 0 ? <div className="space-y-2"><H2>Work here</H2><ul className="overflow-hidden rounded-lg border">{d.folders.map((f) => <Row key={f.path} className="flex-wrap"><div className="min-w-0 flex-1 basis-96"><Where f={f} /><p className="text-[14px] text-ink-muted">{f.branch && <><Mono>{f.branch}</Mono> · </>}{news(f)[0]}</p><p className="text-[14px]"><PushesElsewhere f={f} /></p></div><Open path={f.path} d={d} /></Row>)}</ul></div>
         : d.place && <div className="space-y-2"><H2>Get a folder that pushes to Nook</H2><Clone repo={repo} place={d.place} /></div>}
-      {d.others.length > 0 && <div className="space-y-2"><H2>Don't work here by mistake</H2><p className="text-[13px] text-ink-muted">These are copies of the same project, but they aren't connected to Nook. What you change there isn't tested or deployed by Nook.</p>
-        <ul className="overflow-hidden rounded-lg border">{d.others.map((f) => <Row key={f.path} className="flex-wrap"><div className="min-w-0 flex-1 basis-80"><Mono className="text-ink [overflow-wrap:anywhere]">{f.shown}</Mono><p className="text-[13px] text-warn">{f.to ? `Pushes to ${f.to}` : "Doesn't push anywhere"}</p></div><Act small look="ghost" icon={FolderSearch} act={() => show(f.path, 'finder')}>Show in Finder</Act></Row>)}</ul></div>}
+      {d.others.length > 0 && <div className="space-y-2"><H2>Don't work here by mistake</H2><p className="text-[14px] text-ink-muted">These are copies of the same project, but they aren't connected to Nook. What you change there isn't tested or deployed by Nook.</p>
+        <ul className="overflow-hidden rounded-lg border">{d.others.map((f) => <Row key={f.path} className="flex-wrap"><div className="min-w-0 flex-1 basis-80"><Mono className="text-ink [overflow-wrap:anywhere]">{f.shown}</Mono><p className="text-[14px] text-warn">{f.to ? `Pushes to ${f.to}` : "Doesn't push anywhere"}</p></div><Act small look="ghost" icon={FolderSearch} act={() => show(f.path, 'finder')}>Show in Finder</Act></Row>)}</ul></div>}
       {d.cut && <Notice>There was too much to look through, so some folders may be missing. Choose smaller ones in Folder settings.</Notice>}
-      <p className="text-[13px] text-ink-muted">Nook only looks at these folders. It never changes them.</p>
+      <p className="text-[14px] text-ink-muted">Nook only looks at these folders. It never changes them.</p>
     </Sheet>
   )
 }
@@ -99,8 +99,8 @@ function FolderSettings({ d, close }: { d: LocalFolders; close: (v?: boolean) =>
   const client = useQueryClient(), [roots, setRoots] = useState(d.roots.join('\n')), [name, setName] = useState(d.editor ?? '')
   return (
     <FormSheet title="Folder settings" yes="Save" close={close} save={async () => { await api('PUT', '/folders', { roots: roots.split('\n'), ...(name ? { editor: name } : {}) }); await again(client); toast('Saved') }}>
-      <div className="space-y-1.5"><label htmlFor="roots" className="block text-[13px] font-medium text-ink">Where your projects are</label><textarea id="roots" rows={3} autoFocus spellCheck={false} value={roots} onChange={(e) => setRoots(e.target.value)} className={cn(field, 'py-2 font-mono text-[13px]')} /><p className="text-xs text-ink-muted">One folder per line. Nook looks in these, and in the folders inside them, for copies of your repos. It never changes them.</p></div>
-      {d.editors.length > 0 && <div className="space-y-1.5"><label htmlFor="editor" className="block text-[13px] font-medium text-ink">Editor</label><select id="editor" value={name} onChange={(e) => setName(e.target.value)} className={cn(field, 'h-9')}>{!d.editor && <option value="">Ask the first time</option>}{d.editors.map((n) => <option key={n} value={n}>{EDITOR[n] ?? n}</option>)}</select></div>}
+      <div className="space-y-1.5"><label htmlFor="roots" className="block text-[14px] font-medium text-ink">Where your projects are</label><textarea id="roots" rows={3} autoFocus spellCheck={false} value={roots} onChange={(e) => setRoots(e.target.value)} className={cn(field, 'py-2 font-mono text-[14px]')} /><p className="text-xs text-ink-muted">One folder per line. Nook looks in these, and in the folders inside them, for copies of your repos. It never changes them.</p></div>
+      {d.editors.length > 0 && <div className="space-y-1.5"><label htmlFor="editor" className="block text-[14px] font-medium text-ink">Editor</label><select id="editor" value={name} onChange={(e) => setName(e.target.value)} className={cn(field, 'h-9')}>{!d.editor && <option value="">Ask the first time</option>}{d.editors.map((n) => <option key={n} value={n}>{EDITOR[n] ?? n}</option>)}</select></div>}
     </FormSheet>
   )
 }

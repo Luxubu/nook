@@ -76,7 +76,7 @@ function Form(start: { title: string; flow: boolean; isNew: boolean; ref_: strin
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); submit() }}>
       <h2 className="text-base font-semibold">{title}</h2>
-      {picks.length > 0 && <fieldset><legend className="mb-2 text-[13px] font-medium">Start from</legend><div className="grid gap-2.5 md:grid-cols-3">{picks.map((s, i) => (
+      {picks.length > 0 && <fieldset><legend className="mb-2 text-[14px] font-medium">Start from</legend><div className="grid gap-2.5 md:grid-cols-3">{picks.map((s, i) => (
         <Choice key={s.id} name="pick" value={String(i)} now={pick} title={s.title} text={s.text} extra={s.match && <span className="mt-1 block text-xs font-medium text-ok">Fits this repo</span>} set={async (v) => {
           if (dirty && !(await ask({ title: 'Replace your changes?', text: 'What you wrote will be replaced with this starter.', yes: 'Replace' }))) return
           setPick(v); setText(picks[+v].yaml); setClean(picks[+v].yaml)
@@ -84,8 +84,8 @@ function Form(start: { title: string; flow: boolean; isNew: boolean; ref_: strin
       ))}</div></fieldset>}
       <Field label="File name" mono required value={path} onChange={(e) => setPath(e.target.value)} className="max-w-xl" />
       <div className="space-y-1.5">
-        <label htmlFor="text" className="block text-[13px] font-medium">Content</label>
-        <textarea id="text" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCapitalize="off" aria-describedby="hint" wrap="off" className={cn(field, 'h-[52vh] min-h-64 resize-y py-3 font-mono text-[13px] leading-6')}
+        <label htmlFor="text" className="block text-[14px] font-medium">Content</label>
+        <textarea id="text" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoCapitalize="off" aria-describedby="hint" wrap="off" className={cn(field, 'h-[52vh] min-h-64 resize-y py-3 font-mono text-[14px] leading-6')}
           onBlur={() => { free.current = false }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') free.current = true
@@ -97,7 +97,7 @@ function Form(start: { title: string; flow: boolean; isNew: boolean; ref_: strin
       {flow && <div aria-live="polite" className="space-y-2">{check && (check.ok ? <><Graph jobs={check.jobs} />{check.warnings.map((w) => <Notice key={w}>{w}</Notice>)}</> : <Notice tone="bad">{check.error}</Notice>)}</div>}
       <Card className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 p-3">
         <input aria-label="What changed?" value={message} onChange={(e) => setMessage(e.target.value)} placeholder="What changed? (optional)" maxLength={300} autoComplete="off" className={cn(field, 'h-8 min-w-48 flex-1')} />
-        <span className="text-[13px] text-ink-muted">Saves to {ref}</span>
+        <span className="text-[14px] text-ink-muted">Saves to {ref}</span>
         <Link className={button('ghost')} to={flow ? at(r.name, '/pipelines') : at(r.name, isNew ? '' : '/file', { ref: ref === r.default_branch ? null : ref, path: isNew ? '' : oldPath })}>Cancel</Link>
         <Button ref={save} type="submit" look="primary" aria-busy={busy || undefined}>Save</Button>
         {error && <Notice tone="bad" role="alert" className="w-full">{error}</Notice>}

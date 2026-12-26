@@ -245,7 +245,7 @@ Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets
 
 ## Changing Nook itself
 
-The server is Python, in `nookd/`. The interface is React, in `web/`, with verity-light's fonts, icons and colours. It's already built, so you only need this after changing something in `web/`. It builds inside Docker, so Node isn't needed on your Mac:
+The server is Python, in `nookd/`. The interface is React, in `web/`, with verity-light's fonts and icons, and calmer colours. The colours are in `web/src/index.css`. It's already built, so you only need this after changing something in `web/`. It builds inside Docker, so Node isn't needed on your Mac:
 
 ```bash
 web/build.sh

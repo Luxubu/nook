@@ -60,7 +60,7 @@ export default function BackupPage() {
 // ---------- what is going on ----------
 function Job({ f, go }: { f: Full; go: (to: string) => void }) {
   const j = f.job!, r = j.result
-  if (j.busy) return <Card className="flex items-center gap-3 px-5 py-4" role="status"><Loader2 className="h-4 w-4 flex-shrink-0 animate-spin text-run" aria-hidden /><div className="min-w-0 flex-1"><div className="font-medium">{j.kind === 'backup' ? 'Backing up' : 'Restoring'}</div><div className="text-[13px] text-ink-muted">{j.text}{!!j.done && ` ${bytes(j.done)}`}</div></div></Card>
+  if (j.busy) return <Card className="flex items-center gap-3 px-5 py-4" role="status"><Loader2 className="h-4 w-4 flex-shrink-0 animate-spin text-run" aria-hidden /><div className="min-w-0 flex-1"><div className="font-medium">{j.kind === 'backup' ? 'Backing up' : 'Restoring'}</div><div className="text-[14px] text-ink-muted">{j.text}{!!j.done && ` ${bytes(j.done)}`}</div></div></Card>
   if (j.error) return <Notice tone="bad" role="alert"><b className="font-semibold">{j.kind === 'backup' ? "The backup didn't work." : "The restore didn't work. What you had is still there."}</b> {j.error}</Notice>
   if (r?.repo) return <Notice tone="ok" role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="flex-1">{r.repo} is back{r.secrets ? `, with its ${plural(r.secrets, 'secret')}` : ''}. Its GitHub backup and Mac jobs are off until you turn them on.</span><Button small onClick={() => go(at(r.repo!))}>Open {r.repo}</Button></Notice>
   if (r?.database) return <Notice tone="ok" role="status">{r.database} is restored. {r.kept?.length ? <>What was there before is kept in the same container, as {and(r.kept)}.</> : ''}</Notice>
@@ -72,9 +72,9 @@ function Restored({ m, again }: { m: NonNullable<Full['restored']>; again: () =>
     <Card className="space-y-3 p-5" role="status">
       <div className="flex items-start gap-3"><CircleCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-ok" aria-hidden /><div className="space-y-1"><h2 className="font-semibold">Nook is back as it was on {new Date(m.made * 1000).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}</h2>
         <p className="text-ink-muted [overflow-wrap:anywhere]">What was here before is in <Mono className="text-ink">{m.aside}</Mono>. Delete that folder once you're sure you don't need it.</p></div></div>
-      {m.kept.length > 0 && <p className="text-[13px] text-ink-muted [overflow-wrap:anywhere]">Earlier databases are kept in their containers, as {and(m.kept)}.</p>}
+      {m.kept.length > 0 && <p className="text-[14px] text-ink-muted [overflow-wrap:anywhere]">Earlier databases are kept in their containers, as {and(m.kept)}.</p>}
       {m.problems.map((p) => <Notice key={p}>{p}</Notice>)}
-      <p className="text-[13px] text-ink-muted">If an app says its version isn't on this Mac, run its pipeline to make it again.</p>
+      <p className="text-[14px] text-ink-muted">If an app says its version isn't on this Mac, run its pipeline to make it again.</p>
       <Act small act={async () => { await api('DELETE', '/full/restored'); await again() }}>Got it</Act>
     </Card>
   )
@@ -85,7 +85,7 @@ function Place({ f, value, set }: { f: Full; value: string; set: (v: string) => 
   const drives = f.drives.filter((d) => d.writable), known = drives.some((d) => value === `${d.path}/Nook`)
   const [own, setOwn] = useState(!drives.length || (!!value && !known))
   return (
-    <fieldset className="space-y-2"><legend className="mb-1.5 text-[13px] font-medium">Where to keep them</legend>
+    <fieldset className="space-y-2"><legend className="mb-1.5 text-[14px] font-medium">Where to keep them</legend>
       {drives.map((d) => <Choice key={d.path} name="place" value={d.path} now={own ? '' : value.replace(/\/Nook$/, '')} set={() => { setOwn(false); set(`${d.path}/Nook`) }} title={d.name} text={`A drive with ${memory(d.free)} free`} />)}
       {drives.length > 0 && <Choice name="place" value="own" now={own ? 'own' : ''} set={() => { setOwn(true); set('') }} title="Another folder" text="Anywhere on this Mac or a connected drive" />}
       {own && <Field label="Folder" mono required placeholder="/Volumes/My Drive/Nook" value={value} onChange={(e) => set(e.target.value)} hint={drives.length ? undefined : 'No external drive is connected. You can start with a folder on this Mac, such as ~/Backups/Nook, and change it when you have one.'} />}
@@ -157,11 +157,11 @@ function Status({ f, again }: { f: Full; again: () => Promise<unknown> }) {
   )
 }
 function Pick({ label, value, set, options }: { label: string; value: number; set: (v: number) => Promise<unknown>; options: [number, string][] }) {
-  return <label className="flex flex-col gap-1.5 text-[13px] font-medium">{label}<select value={value} onChange={(e) => { set(Number(e.target.value)).catch((x) => toast(x.message, true)) }} className={cn(field, 'h-8 w-36 px-2 text-[13px] font-normal')}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
+  return <label className="flex flex-col gap-1.5 text-[14px] font-medium">{label}<select value={value} onChange={(e) => { set(Number(e.target.value)).catch((x) => toast(x.message, true)) }} className={cn(field, 'h-8 w-36 px-2 text-[14px] font-normal')}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>
 }
 function ChangeFolder({ f, close }: { f: Full; close: (v?: boolean) => void }) {
   const [folder, setFolder] = useState(f.folder ?? '')
-  return <FormSheet title="Change folder" yes="Save" close={close} save={async () => { if (!folder) throw new Error('Choose where to keep your backups.'); await api('PATCH', '/full', { folder }) }}><Place f={f} value={folder} set={setFolder} /><p className="text-[13px]">Backups you already have stay where they are.</p></FormSheet>
+  return <FormSheet title="Change folder" yes="Save" close={close} save={async () => { if (!folder) throw new Error('Choose where to keep your backups.'); await api('PATCH', '/full', { folder }) }}><Place f={f} value={folder} set={setFolder} /><p className="text-[14px]">Backups you already have stay where they are.</p></FormSheet>
 }
 function ChangePassword({ close }: { close: (v?: boolean) => void }) {
   const [one, setOne] = useState(''), [two, setTwo] = useState('')
@@ -186,7 +186,7 @@ function Included({ f, again }: { f: Full; again: () => Promise<unknown> }) {
           ))}
           {!f.databases && <Row className="text-ink-muted"><Database className="h-4 w-4 flex-shrink-0" aria-hidden />Docker isn't running, so app databases can't be saved now.</Row>}
         </ul>
-        <p className="border-t bg-surface-subtle px-4 py-3 text-[13px] text-ink-muted">Not included: work in your own folders that you haven't pushed to Nook, and anything an app keeps in your browser, such as a password vault's logins.</p>
+        <p className="border-t bg-surface-subtle px-4 py-3 text-[14px] text-ink-muted">Not included: work in your own folders that you haven't pushed to Nook, and anything an app keeps in your browser, such as a password vault's logins.</p>
       </Card>
     </section>
   )
@@ -203,7 +203,7 @@ function Restore({ file, close }: { file: string; close: (v?: boolean) => void }
   if (!c) return (
     <form onSubmit={async (e) => { e.preventDefault(); if (busy) return; setBusy(true); setError(''); try { setC(await api<BackupContents>('POST', '/full/open', { file, password })) } catch (x) { setError((x as Error).message) } finally { setBusy(false) } }}>
       <Sheet title="Open this backup" foot={<><Button onClick={() => close()}>Cancel</Button><Button type="submit" look="primary" aria-busy={busy || undefined}>Open</Button></>}>
-        <p className="text-[13px] [overflow-wrap:anywhere]">{file.split('/').at(-1)}</p>
+        <p className="text-[14px] [overflow-wrap:anywhere]">{file.split('/').at(-1)}</p>
         <Field label="Its password" type="password" autoComplete="off" required autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <Notice tone="bad" role="alert">{error}</Notice>}
       </Sheet>
@@ -212,18 +212,18 @@ function Restore({ file, close }: { file: string; close: (v?: boolean) => void }
   const extra = c.databases.length + c.volumes.length
   return (
     <Sheet title={`Backup from ${new Date(c.made * 1000).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}`} foot={<Button onClick={() => close()}>Close</Button>}>
-      <p className="text-[13px]">Made on {c.mac}. Nothing changes until you choose something to restore.</p>
+      <p className="text-[14px]">Made on {c.mac}. Nothing changes until you choose something to restore.</p>
       {c.problems.map((p) => <Notice key={p}>{p}</Notice>)}
       {c.repos.length > 0 && <div className="space-y-2"><H2>One repo</H2><ul className="overflow-hidden rounded-lg border">{c.repos.map((r) => (
         <Row key={r.name}><div className="min-w-0 flex-1"><span className="font-medium text-ink">{r.name}</span><Sub><span>{plural(r.branches, 'branch', 'branches')}</span><span>{plural(r.tags, 'tag')}</span><span>{bytes(r.size)}</span></Sub></div><Act small act={() => start('repo', r.name)} aria-label={`${r.here ? 'Restore a copy of' : 'Restore'} ${r.name}`}>{r.here ? 'Restore a copy' : 'Restore'}</Act></Row>
-      ))}</ul><p className="text-[13px] text-ink-muted">A repo you still have isn't touched: the copy gets its own name.</p></div>}
+      ))}</ul><p className="text-[14px] text-ink-muted">A repo you still have isn't touched: the copy gets its own name.</p></div>}
       {c.databases.length > 0 && <div className="space-y-2"><H2>One database</H2><ul className="overflow-hidden rounded-lg border">{c.databases.map((d) => (
         <Row key={d.name}><div className="min-w-0 flex-1"><span className="font-medium text-ink">{d.name}</span><Sub><span>{and(d.databases)}</span><span>{bytes(d.size)}</span></Sub></div>
           <Act small aria-label={`Restore ${d.name}`} act={async () => { if (await ask({ title: `Restore ${d.name}?`, text: `The app that uses it goes back to the data from this backup. ${ON_ITS_WAY} Anyone connected is cut off for a moment.`, yes: 'Restore', danger: true })) await start('database', d.name) }}>Restore</Act></Row>
       ))}</ul></div>}
       <div className="space-y-3 rounded-lg border p-4"><H2>Everything</H2>
-        <p className="text-[13px]">{c.empty ? 'Sets up this Nook as it was: ' : 'Puts all of Nook back as it was: '}repos, secrets, settings and run history. Nook restarts by itself. {!c.empty && 'What you have now is moved to a folder, not deleted.'}</p>
-        {extra > 0 && <label className="flex cursor-pointer items-start gap-2.5 text-[13px]"><input type="checkbox" checked={data} onChange={(e) => setData(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-600" /><span>Also restore {and([...c.databases.map((d) => d.name), ...c.volumes.map((v) => `the files of ${v.app}`)])}</span></label>}
+        <p className="text-[14px]">{c.empty ? 'Sets up this Nook as it was: ' : 'Puts all of Nook back as it was: '}repos, secrets, settings and run history. Nook restarts by itself. {!c.empty && 'What you have now is moved to a folder, not deleted.'}</p>
+        {extra > 0 && <label className="flex cursor-pointer items-start gap-2.5 text-[14px]"><input type="checkbox" checked={data} onChange={(e) => setData(e.target.checked)} className="mt-0.5 h-4 w-4 accent-brand-600" /><span>Also restore {and([...c.databases.map((d) => d.name), ...c.volumes.map((v) => `the files of ${v.app}`)])}</span></label>}
         <Act look="danger" icon={ArchiveRestore} act={async () => {
           if (await ask({ title: 'Restore everything?', text: `Nook goes back to how it was when this backup was made. Newer pushes, runs and settings move to a folder in Nook's data. ${data && extra ? 'Your apps go back to the data from this backup too.' : ''}`, yes: 'Restore everything', danger: true, type: c.empty ? undefined : 'restore' })) await start('all')
         }}>Restore everything</Act>

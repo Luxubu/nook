@@ -5,7 +5,7 @@
 @layer base {
   :root {
     color-scheme: light;
-    --surface: 255 255 255; --surface-subtle: 248 250 252; --surface-muted: 241 245 249;
+    --surface: 255 255 255; --surface-subtle: 247 249 252; --surface-muted: 240 243 248; --side: 239 242 247; --term: 28 32 43;
     --ink: 15 23 42; --ink-secondary: 71 85 105; --ink-muted: 95 107 126;
     --border: 226 232 240; --border-strong: 203 213 225; --link: 79 70 229;
     --ok: 21 128 61; --ok-soft: 220 252 231; --bad: 185 28 28; --bad-soft: 254 226 226;
@@ -14,9 +14,9 @@
   }
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --surface: 17 25 43; --surface-subtle: 11 17 32; --surface-muted: 27 37 60;
-    --ink: 232 238 248; --ink-secondary: 176 188 208; --ink-muted: 145 159 184;
-    --border: 35 47 73; --border-strong: 62 78 112; --link: 165 180 252;
+    --surface: 30 34 44; --surface-subtle: 23 26 34; --surface-muted: 42 47 60; --side: 27 30 39; --term: 18 20 27;
+    --ink: 226 230 238; --ink-secondary: 184 192 207; --ink-muted: 154 164 184;
+    --border: 48 54 68; --border-strong: 76 84 102; --link: 165 180 252;
     --ok: 110 231 160; --ok-soft: 18 56 44; --bad: 252 165 165; --bad-soft: 69 26 36;
     --warn: 252 211 120; --warn-soft: 62 46 22; --run: 180 192 255; --run-soft: 41 47 100;
     --syn-key: #c4b5fd; --syn-str: #86efac; --syn-num: #fcd34d; --syn-fn: #93c5fd; --syn-com: #919fb8;
@@ -33,15 +33,15 @@
   .quiet { @apply rounded hover:text-link hover:underline underline-offset-2; }
 
   /* code: one block of text beside one block of numbers, however long the file is */
-  .code { @apply overflow-x-auto font-mono text-[12.5px] leading-[1.6]; tab-size: 4; }
-  .term { @apply overflow-auto bg-slate-950 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap; overflow-wrap: anywhere; min-height: 2.5rem; }
+  .code { @apply overflow-x-auto font-mono text-[13px] leading-[1.6]; tab-size: 4; }
+  .term { @apply overflow-auto font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap; overflow-wrap: anywhere; min-height: 2.5rem; background: rgb(var(--term)); }
 
   /* a README */
-  .md { @apply max-w-[80ch] px-6 py-6 text-[15px] leading-7 text-ink; overflow-wrap: anywhere; }
+  .md { @apply max-w-[80ch] px-6 py-6 text-base leading-7 text-ink; overflow-wrap: anywhere; }
   .md > * + * { @apply mt-4; }
   .md h1 { @apply text-2xl font-bold tracking-tight; } .md h2 { @apply mt-8 border-b pb-2 text-lg font-semibold; } .md h3 { @apply mt-6 text-base font-semibold; }
   .md a { @apply text-link underline underline-offset-2; } .md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; } .md li + li { @apply mt-1; }
-  .md pre { @apply overflow-x-auto rounded-lg border bg-surface-subtle p-4 text-[13px] leading-6; } .md code { @apply font-mono; } .md :not(pre) > code { @apply rounded bg-surface-muted px-1.5 py-0.5 text-[13px]; }
+  .md pre { @apply overflow-x-auto rounded-lg border bg-surface-subtle p-4 text-[14px] leading-6; } .md code { @apply font-mono; } .md :not(pre) > code { @apply rounded bg-surface-muted px-1.5 py-0.5 text-[14px]; }
   .md img { @apply inline max-w-full; height: auto; } .md table { @apply block overflow-x-auto text-sm; } .md th, .md td { @apply border px-3 py-1.5 text-left; } .md th { @apply bg-surface-subtle font-semibold; }
   .md blockquote { @apply border-l-4 border-border-strong pl-4 text-ink-secondary; } .md hr { @apply my-6 border-t; }
 }

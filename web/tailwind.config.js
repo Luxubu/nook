@@ -1,4 +1,4 @@
-// The same fonts, sizes and colours as verity-light. The colours are variables
+// Fonts, sizes and colours, after verity-light but calmer. The colours are variables
 // (src/index.css), so that each has a light and a dark value.
 const v = (name) => `rgb(var(--${name}) / <alpha-value>)`
 
@@ -11,6 +11,7 @@ export default {
       colors: {
         brand: { 50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe', 300: '#a5b4fc', 400: '#818cf8', 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca' },
         surface: { DEFAULT: v('surface'), subtle: v('surface-subtle'), muted: v('surface-muted') },
+        side: v('side'),
         ink: { DEFAULT: v('ink'), secondary: v('ink-secondary'), muted: v('ink-muted') },
         border: { DEFAULT: v('border'), strong: v('border-strong') },
         link: v('link'),
@@ -19,6 +20,7 @@ export default {
         warn: { DEFAULT: v('warn'), soft: v('warn-soft') },
         run: { DEFAULT: v('run'), soft: v('run-soft') },
       },
+      fontSize: { xs: ['13px', '18px'], sm: ['15px', '22px'] },
       borderColor: { DEFAULT: v('border') },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],

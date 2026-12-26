@@ -30,13 +30,13 @@ function Parts({ r }: { r: Repo }) {
   return (
     <div className="gap-8 lg:grid lg:grid-cols-[10rem_minmax(0,48rem)]">
       <nav aria-label="Settings" className="sticky top-12 z-10 -mx-4 flex gap-1 self-start overflow-x-auto border-b bg-surface-subtle px-4 py-2 sm:-mx-6 sm:px-6 lg:top-16 lg:mx-0 lg:flex-col lg:border-0 lg:bg-transparent lg:p-0">
-        {PARTS.map(([id, t]) => <Link key={id} to={{ hash: id }} replace className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink">{t}</Link>)}
+        {PARTS.map(([id, t]) => <Link key={id} to={{ hash: id }} replace className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[14px] font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink">{t}</Link>)}
       </nav>
       <div className="mt-5 space-y-5 lg:mt-0">
       <Part id="general" title="General">
         <form className="space-y-4" onSubmit={run(() => patch({ description, ...(r.empty ? {} : { default_branch: branch }) }, 'Saved'))}>
           <Field label="Description" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />
-          {!r.empty && <div className="space-y-1.5"><label htmlFor="branch" className="block text-[13px] font-medium">Default branch</label><select id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} className={cn(field, 'h-9 max-w-xs')}>{r.branches.map((b) => <option key={b.name}>{b.name}</option>)}</select></div>}
+          {!r.empty && <div className="space-y-1.5"><label htmlFor="branch" className="block text-[14px] font-medium">Default branch</label><select id="branch" value={branch} onChange={(e) => setBranch(e.target.value)} className={cn(field, 'h-9 max-w-xs')}>{r.branches.map((b) => <option key={b.name}>{b.name}</option>)}</select></div>}
           <Button type="submit">Save</Button>
         </form>
       </Part>
@@ -47,7 +47,7 @@ function Parts({ r }: { r: Repo }) {
         ))}</List>}
         <form className="grid items-start gap-3 sm:grid-cols-[14rem_1fr]" onSubmit={run(async () => { await api('PUT', `${url}/secrets`, { name: key.trim(), value }); setKey(''); setValue(''); await again(); toast('Secret saved') })}>
           <Field label="Name" mono required placeholder="API_TOKEN" value={key} onChange={(e) => setKey(e.target.value)} />
-          <div className="space-y-1.5"><label htmlFor="value" className="block text-[13px] font-medium">Value</label><textarea id="value" required rows={1} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} className={cn(field, 'min-h-9 resize-y py-2 font-mono text-[13px]')} /></div>
+          <div className="space-y-1.5"><label htmlFor="value" className="block text-[14px] font-medium">Value</label><textarea id="value" required rows={1} autoComplete="off" spellCheck={false} value={value} onChange={(e) => setValue(e.target.value)} className={cn(field, 'min-h-9 resize-y py-2 font-mono text-[14px]')} /></div>
           <Button type="submit" className="justify-self-start">Save secret</Button>
         </form>
       </Part>
@@ -59,7 +59,7 @@ function Parts({ r }: { r: Repo }) {
       </Part>
       <Part id="buttons" title="App buttons" text={<>A repo can add its own buttons to the Apps page, in the file <Mono>.nook/apps.yml</Mono>.</>}>
         {own.data!.error && <Notice tone="bad">{own.data!.error}</Notice>}
-        {Object.entries(own.data!.apps).map(([app, a]) => [app, [...(a.start ? [{ name: 'Start', run: a.start }] : []), ...(a.stop ? [{ name: 'Stop', run: a.stop }] : []), ...(a.program?.run ? [{ name: 'Start', run: a.program.run }] : []), ...a.buttons]] as const).filter(([, x]) => x.length).map(([app, x]) => <List key={app}>{x.map((x) => <Row key={x.name}><div className="min-w-0"><span className="font-medium">{x.name}</span> <span className="text-[13px] text-ink-muted">for {app}</span><pre className="mt-1 whitespace-pre-wrap font-mono text-xs text-ink-secondary [overflow-wrap:anywhere]">{x.run.trim()}</pre></div></Row>)}</List>)}
+        {Object.entries(own.data!.apps).map(([app, a]) => [app, [...(a.start ? [{ name: 'Start', run: a.start }] : []), ...(a.stop ? [{ name: 'Stop', run: a.stop }] : []), ...(a.program?.run ? [{ name: 'Start', run: a.program.run }] : []), ...a.buttons]] as const).filter(([, x]) => x.length).map(([app, x]) => <List key={app}>{x.map((x) => <Row key={x.name}><div className="min-w-0"><span className="font-medium">{x.name}</span> <span className="text-[14px] text-ink-muted">for {app}</span><pre className="mt-1 whitespace-pre-wrap font-mono text-xs text-ink-secondary [overflow-wrap:anywhere]">{x.run.trim()}</pre></div></Row>)}</List>)}
         <Switch on={r.allow_buttons} title="Allow app buttons" set={async (v) => { if (!v || (await ask({ title: 'Allow app buttons?', text: `Buttons that ${r.name}'s code describes will be able to run commands on this Mac as you, when you click them. Only allow this for code you trust.`, yes: 'Allow' }))) await patch({ allow_buttons: v }, v ? 'App buttons are allowed' : 'App buttons are off') }}>Lets these buttons run commands on this Mac, with full access to your files. A program you start runs in the folder where you work on this repo. They run only when you click one, and always as the newest version of {r.default_branch || 'the default branch'} has them.</Switch>
       </Part>
       <Part id="delete" title="Delete repo" text="Stops its apps and removes its runs, secrets and logs. The code itself moves to Nook's trash folder.">
@@ -106,7 +106,7 @@ function BackupOn({ r, b, again }: { r: Repo; b: Backup; again: () => Promise<un
         <Act small icon={RotateCcw} disabled={b.status === 'running'} act={async () => { await api('POST', url); await again(); toast('Backing up') }}>Back up now</Act></Row></List>
       {b.status === 'failed' && <Notice tone="bad">{b.error}</Notice>}
       <Switch on={b.auto} title="Back up after every push" set={async (v) => { await api('PATCH', url, { auto: v }); await again(); toast(v ? 'Nook will back up every push' : 'Automatic backup is off') }}>Sends only {b.target}. If GitHub can't be reached, Nook tries again every 15 minutes.</Switch>
-      <p className="text-[13px] text-ink-muted">Secrets, runs and app data aren't included. <Act small look="ghost" className="h-auto p-0 text-[13px] text-link underline" act={async () => { if (await ask({ title: 'Stop backing up to GitHub?', text: "New commits will exist only on this Mac. What's already on GitHub stays there.", yes: 'Stop backup' })) { await api('DELETE', url); await again(); toast('Backup is off') } }}>Stop using this backup</Act></p>
+      <p className="text-[14px] text-ink-muted">Secrets, runs and app data aren't included. <Act small look="ghost" className="h-auto p-0 text-[14px] text-link underline" act={async () => { if (await ask({ title: 'Stop backing up to GitHub?', text: "New commits will exist only on this Mac. What's already on GitHub stays there.", yes: 'Stop backup' })) { await api('DELETE', url); await again(); toast('Backup is off') } }}>Stop using this backup</Act></p>
     </>
   )
 }

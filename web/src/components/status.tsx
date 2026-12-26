@@ -32,7 +32,7 @@ export function Track({ runs, apps = [] }: { runs: Run[]; apps?: AppBrief[] }) {
   if (runs.length < 2) return <Line run={runs[0] ?? null} apps={apps} />
   // Several pipelines don't follow one another, so there is no line between them.
   return (
-    <ul aria-label="Pipelines" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] font-medium">
+    <ul aria-label="Pipelines" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] font-medium">
       {runs.map((r) => <li key={r.id}><Link to={`/run/${r.id}`} className={cn('quiet inline-flex items-center gap-1.5', r.status === 'failed' && 'text-bad')}><Mark s={r.status} />{r.name}</Link></li>)}
       {apps.map((a) => <li key={'a' + a.id}><App a={a} /></li>)}
     </ul>
@@ -48,7 +48,7 @@ function Line({ run, apps }: { run: Run | null; apps: AppBrief[] }) {
     if (!run.jobs?.length) steps.push(<span className="inline-flex items-center gap-1.5 text-bad"><Mark s="failed" />Can't read the file</span>)
   }
   for (const a of apps) steps.push(<App a={a} />)
-  return <ol aria-label="Pipeline" className="flex flex-wrap items-center gap-y-2 text-[13px] font-medium">{steps.map((s, i) => <li key={i} className="flex items-center">{i > 0 && <span className="mx-2.5 h-px w-5 bg-border-strong" aria-hidden />}{s}</li>)}</ol>
+  return <ol aria-label="Pipeline" className="flex flex-wrap items-center gap-y-2 text-[14px] font-medium">{steps.map((s, i) => <li key={i} className="flex items-center">{i > 0 && <span className="mx-2 h-px w-3 bg-border-strong" aria-hidden />}{s}</li>)}</ol>
 }
 
 /** Time so far, counting while it runs. */
@@ -66,7 +66,7 @@ export function RunRow({ r, repo = true }: { r: Run; repo?: boolean }) {
         <Link to={`/run/${r.id}`} className="quiet block truncate font-medium">{r.message || r.name}</Link>
         <Sub>{repo && <Link className="quiet" to={at(r.repo)}>{r.repo}</Link>}<span>{r.name} #{r.number}</span><span>{EVENT[r.event]}</span><span><GitBranch className="mr-1 inline h-3 w-3" aria-hidden />{r.branch}</span></Sub>
       </div>
-      <div className="hidden text-right text-[13px] text-ink-muted sm:block"><When t={r.created} /><div><Took from={r.started} to={r.finished} /></div></div>
+      <div className="hidden text-right text-[14px] text-ink-muted sm:block"><When t={r.created} /><div><Took from={r.started} to={r.finished} /></div></div>
     </Row>
   )
 }
@@ -77,7 +77,7 @@ export function Graph({ jobs, picked, pick }: { jobs: (Pick<JobBrief, 'key' | 'n
   const by = Object.fromEntries(jobs.map((j) => [j.key, j])), col: Record<string, number> = {}, rows: number[] = [], pos: Record<string, [number, number]> = {}
   const depth = (k: string): number => (col[k] ??= by[k].needs.length ? 1 + Math.max(...by[k].needs.map(depth)) : 0)
   for (const j of jobs) { const c = depth(j.key); rows[c] = (rows[c] || 0) + 1; pos[j.key] = [c * W, (rows[c] - 1) * H] }
-  const node = 'absolute flex items-center gap-2 rounded-lg border bg-surface px-3 text-left text-[13px] font-medium shadow-card'
+  const node = 'absolute flex items-center gap-2 rounded-lg border bg-surface px-3 text-left text-[14px] font-medium shadow-card'
   return (
     <div className="overflow-x-auto p-1">
       <div className="relative" style={{ width: rows.length * W - (W - w), height: Math.max(...rows) * H - (H - h) }}>

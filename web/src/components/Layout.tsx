@@ -1,22 +1,33 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Archive, Boxes, ChevronRight, FolderGit2, Menu, Moon, Plus, Search, Sun, X } from 'lucide-react'
+import { Activity, Archive, Boxes, ChevronRight, FolderGit2, Menu, Plus, Search, X } from 'lucide-react'
 import { ahead, ApiError, q } from '../lib/api'
 import { cn } from '../lib/format'
 import { at } from '../lib/links'
+import { setTheme, useTheme, type Theme } from '../lib/theme'
 import { RUN } from './status'
 import { Button, Dialogs, Dot, Notice, Toasts } from './ui'
 import { OpenDocker } from './OpenDocker'
 import { openPalette, usePaletteKey } from './Palette'
 
-export function switchTheme() {
-  const root = document.documentElement
-  localStorage.setItem('nook-theme', (root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'))
-}
 export function useTitle(t: string) { useEffect(() => { document.title = t ? `${t} · Nook` : 'Nook' }, [t]) }
 
-const item = (on: boolean) => cn('flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors duration-100', on ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-400 hover:bg-white/5 hover:text-white')
+const item = (on: boolean) => cn('flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[14px] font-medium transition-colors duration-100', on ? 'bg-run-soft text-run' : 'text-ink-secondary hover:bg-ink/5 hover:text-ink')
+
+const THEMES: [Theme, string, string][] = [['auto', 'Auto', 'The same as this Mac'], ['light', 'Light', 'Always light'], ['dark', 'Dark', 'Always dark']]
+function ThemeChoice() {
+  const theme = useTheme()
+  return (
+    <fieldset className="flex rounded-lg bg-ink/5 p-0.5 text-xs font-medium"><legend className="sr-only">Theme</legend>
+      {THEMES.map(([t, label, about]) => (
+        <label key={t} title={about} className={cn('flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md transition-colors focus-within:ring-2 focus-within:ring-brand-400', theme === t ? 'bg-surface text-ink shadow-sm dark:bg-border-strong/60' : 'text-ink-secondary hover:text-ink')}>
+          <input type="radio" name="theme" value={t} checked={theme === t} onChange={() => setTheme(t)} className="sr-only" />{label}
+        </label>
+      ))}
+    </fieldset>
+  )
+}
 
 export default function Layout() {
   const client = useQueryClient(), here = useLocation(), go = useNavigate()
@@ -47,38 +58,38 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen lg:pl-56">
-      <a href="#main" className="fixed left-3 top-[-4rem] z-50 rounded-lg bg-surface px-4 py-2 font-medium shadow-modal focus:top-3">Skip to content</a>
+      <a href="#main" className="fixed left-3 top-[-4rem] z-50 rounded-lg bg-surface px-4 py-2 font-medium focus:top-3 focus:shadow-modal">Skip to content</a>
       {menu && <div className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" onClick={() => setMenu(false)} />}
-      <nav aria-label="Main" className={cn('fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-slate-800 bg-slate-950 transition-transform lg:w-56 lg:translate-x-0', menu ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full')}>
-        <div className="flex h-12 items-center border-b border-slate-800 px-4">
-          <Link to="/" className="flex items-center gap-2.5 rounded-lg text-sm font-bold tracking-tight text-white" aria-label="Nook, home"><img src="/static/icon.svg" alt="" width="26" height="26" />Nook</Link>
-          <button className="ml-auto text-slate-400 lg:hidden" onClick={() => setMenu(false)} aria-label="Close the menu"><X className="h-4 w-4" /></button>
+      <nav aria-label="Main" className={cn('fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r bg-side transition-transform lg:w-56 lg:translate-x-0', menu ? 'translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full')}>
+        <div className="flex h-12 items-center border-b px-4">
+          <Link to="/" className="flex items-center gap-2.5 rounded-lg text-sm font-bold tracking-tight text-ink" aria-label="Nook, home"><img src="/static/icon.svg" alt="" width="26" height="26" />Nook</Link>
+          <button className="ml-auto text-ink-secondary lg:hidden" onClick={() => setMenu(false)} aria-label="Close the menu"><X className="h-4 w-4" /></button>
         </div>
         <div className="space-y-0.5 px-2 pt-3">
           {nav.map(([to, label, Icon, on]) => (
             <Link key={to} to={to} className={item(on)} aria-current={on ? 'page' : undefined}><Icon className="h-4 w-4" aria-hidden /><span className="flex-1">{label}</span>
-              {to === '/apps' && !!health?.down && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold leading-4 text-white" title={`${health.down} down`}>{health.down}<span className="sr-only"> down</span></span>}
-              {to === '/backup' && health?.backup && <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-400 text-[11px] font-bold leading-none text-slate-950" title={health.backup}>!<span className="sr-only"> {health.backup}</span></span>}</Link>
+              {to === '/apps' && !!health?.down && <span className="rounded-full bg-red-500 px-1.5 text-[12px] font-semibold leading-4 text-white" title={`${health.down} down`}>{health.down}<span className="sr-only"> down</span></span>}
+              {to === '/backup' && health?.backup && <span className="grid h-4 w-4 place-items-center rounded-full bg-amber-400 text-[12px] font-bold leading-none text-slate-950" title={health.backup}>!<span className="sr-only"> {health.backup}</span></span>}</Link>
           ))}
         </div>
-        <div className="flex items-center justify-between px-2 pb-1 pl-4 pt-5"><h2 className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Your repos</h2><Link to="/new" aria-label="New repo" className="grid h-6 w-6 place-items-center rounded-md text-slate-400 hover:bg-white/5 hover:text-white"><Plus className="h-3.5 w-3.5" /></Link></div>
+        <div className="flex items-center justify-between px-2 pb-1 pl-4 pt-5"><h2 className="text-xs font-semibold text-ink-muted">Your repos</h2><Link to="/new" aria-label="New repo" className="grid h-6 w-6 place-items-center rounded-md text-ink-secondary hover:bg-ink/5 hover:text-ink"><Plus className="h-3.5 w-3.5" /></Link></div>
         <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
           {data?.repos.map((r) => (
             <Link key={r.id} to={at(r.name)} className={item(r.name === repo)} aria-current={r.name === repo ? 'page' : undefined}><span className="grid w-4 place-items-center"><Dot tone={r.tests ? RUN[r.tests][1] : 'idle'} pulse={r.tests === 'running'} title={r.tests ? RUN[r.tests][0] : 'No runs'} className={r.tests ? '' : 'opacity-50'} /></span><span className="truncate">{r.name}</span></Link>
           ))}
         </div>
-        <div className="space-y-2 border-t border-slate-800 p-2 text-xs">
-          {health && !health.docker && <div className="space-y-2 rounded-lg bg-amber-400/15 px-3 py-2 text-amber-200"><p>Docker isn't running. Docker jobs and apps need it.</p><OpenDocker className="border-amber-200/40 bg-transparent text-amber-100 hover:bg-amber-400/20 hover:text-white" /></div>}
-          {health && health.free_gb < 10 && <p className="rounded-lg bg-amber-400/15 px-3 py-2 text-amber-200">Only {health.free_gb} GB of disk space is left.</p>}
-          <button onClick={switchTheme} className={cn(item(false), 'w-full')}><Moon className="h-4 w-4 dark:hidden" aria-hidden /><Sun className="hidden h-4 w-4 dark:block" aria-hidden />Switch theme</button>
+        <div className="space-y-2 border-t p-2 text-xs">
+          {health && !health.docker && <div className="space-y-2 rounded-lg bg-warn-soft px-3 py-2.5 text-warn"><p>Docker isn't running. Docker jobs and apps need it.</p><OpenDocker /></div>}
+          {health && health.free_gb < 10 && <p className="rounded-lg bg-warn-soft px-3 py-2.5 text-warn">Only {health.free_gb} GB of disk space is left.</p>}
+          <ThemeChoice />
         </div>
       </nav>
 
       <header className="sticky top-0 z-20 flex h-12 items-center gap-3 border-b bg-surface/85 px-4 backdrop-blur sm:px-6 lg:px-8">
         <button className="text-ink-secondary lg:hidden" onClick={() => setMenu(true)} aria-label="Open the menu"><Menu className="h-5 w-5" /></button>
         <Crumbs part={part} />
-        <button onClick={() => openPalette(go)} className="ml-auto flex h-8 flex-shrink-0 items-center gap-2 rounded-lg border bg-surface-subtle px-2.5 text-[13px] text-ink-muted transition-colors hover:border-border-strong hover:text-ink sm:w-52">
-          <Search className="h-3.5 w-3.5" aria-hidden /><span className="hidden flex-1 text-left sm:block">Search</span><kbd className="hidden rounded border bg-surface px-1.5 font-sans text-[11px] sm:block">⌘K</kbd>
+        <button onClick={() => openPalette(go)} className="ml-auto flex h-8 flex-shrink-0 items-center gap-2 rounded-lg border bg-surface-subtle px-2.5 text-[14px] text-ink-muted transition-colors hover:border-border-strong hover:text-ink sm:w-52">
+          <Search className="h-3.5 w-3.5" aria-hidden /><span className="hidden flex-1 text-left sm:block">Search</span><kbd className="hidden rounded border bg-surface px-1.5 font-sans text-[12px] sm:block">⌘K</kbd>
         </button>
       </header>
       {offline && <div className="px-4 pt-4 sm:px-6 lg:px-8"><Notice tone="bad" role="alert">Nook isn't running, so this page may be out of date. Start it with <code className="font-mono">./nook install</code> and it will reconnect.</Notice></div>}
@@ -104,7 +115,7 @@ function Crumbs({ part }: { part: string[] }) {
   else if (part[0] === 'apps' && part[1] === 'links') list.push(['Apps', '/apps'], ['Public links', ''])
   else list.push([part[0] ? NAMES[part[0]] ?? 'Not found' : 'Repos', ''])
   return (
-    <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1 text-[13px]">
+    <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1 text-[14px]">
       {list.map(([t, to], i) => <span key={i} className="flex min-w-0 items-center gap-1">{i > 0 && <ChevronRight className="h-3.5 w-3.5 flex-shrink-0 text-border-strong" aria-hidden />}{i < list.length - 1 ? <Link to={to} className="truncate text-ink-muted transition-colors hover:text-ink">{t}</Link> : <span className="truncate font-medium">{t}</span>}</span>)}
     </nav>
   )

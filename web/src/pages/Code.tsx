@@ -14,7 +14,7 @@ export function RefPicker({ r, page, path }: { r: Repo; page: string; path?: str
   const [query] = useSearchParams(), go = useNavigate(), ref = query.get('ref') || r.default_branch
   const known = [...r.branches, ...r.tags].some((b) => b.name === ref)
   return (
-    <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong/80 bg-surface pl-2.5 text-[13px] font-medium focus-within:ring-2 focus-within:ring-brand-400">
+    <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border-strong/80 bg-surface pl-2.5 text-[14px] font-medium focus-within:ring-2 focus-within:ring-brand-400">
       <GitBranch className="h-3.5 w-3.5 text-ink-muted" aria-hidden /><span className="sr-only">Branch or tag</span>
       <select value={ref} onChange={(e) => go(at(r.name, page, { ref: e.target.value === r.default_branch ? null : e.target.value, path }))} className="h-full max-w-56 cursor-pointer rounded-lg bg-transparent pr-2 outline-none focus-visible:ring-0">
         {!known && <option value={ref}>{ref.slice(0, 12)}</option>}
@@ -26,7 +26,7 @@ export function RefPicker({ r, page, path }: { r: Repo; page: string; path?: str
 }
 export function Path({ repo, refName, path }: { repo: string; refName: string | null; path: string }) {
   const parts = path.split('/')
-  return <nav aria-label="Path" className="flex flex-wrap items-center gap-1 text-[13px]"><Link className="link font-medium" to={at(repo, '', { ref: refName })}>{repo}</Link>{parts.map((x, i) => <span key={i} className="flex items-center gap-1"><span className="text-ink-muted">/</span>{i === parts.length - 1 ? <b className="font-semibold">{x}</b> : <Link className="link" to={at(repo, '', { ref: refName, path: parts.slice(0, i + 1).join('/') })}>{x}</Link>}</span>)}</nav>
+  return <nav aria-label="Path" className="flex flex-wrap items-center gap-1 text-[14px]"><Link className="link font-medium" to={at(repo, '', { ref: refName })}>{repo}</Link>{parts.map((x, i) => <span key={i} className="flex items-center gap-1"><span className="text-ink-muted">/</span>{i === parts.length - 1 ? <b className="font-semibold">{x}</b> : <Link className="link" to={at(repo, '', { ref: refName, path: parts.slice(0, i + 1).join('/') })}>{x}</Link>}</span>)}</nav>
 }
 const Bar = ({ children }: { children: React.ReactNode }) => <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-surface-subtle px-4 py-2.5">{children}</div>
 function Markdown({ html, repo, refName, folder }: { html: string; repo: string; refName: string | null; folder: string }) {
@@ -40,7 +40,7 @@ function Push({ r }: { r: Repo }) {
       <h2 className="flex items-center gap-2 text-base font-semibold"><UploadCloud className="h-5 w-5 text-run" aria-hidden />Push your code here</h2>
       <p className="text-ink-secondary">From a project that already uses git:</p><CopyLine text={`git remote add nook ${r.clone_url}`} /><CopyLine text="git push nook HEAD" />
       <p className="text-ink-secondary">From a folder that doesn't use git yet, run this first:</p><CopyLine text={'git init -b main && git add -A && git commit -m "First commit"'} />
-      <p className="text-[13px] text-ink-muted">This page updates by itself when your code arrives. You can also <Link className="link" to={at(r.name, '/edit', { new: 1 })}>write a file here</Link>.</p>
+      <p className="text-[14px] text-ink-muted">This page updates by itself when your code arrives. You can also <Link className="link" to={at(r.name, '/edit', { new: 1 })}>write a file here</Link>.</p>
     </Card>
   )
 }
@@ -53,7 +53,7 @@ export function TreePage() {
   const folder = path ? path + '/' : '', ref = refName || r.default_branch
   return (
     <>
-      {!path && (r.runs.length > 0 || r.apps.length > 0) && <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><Track runs={r.runs} apps={r.apps} />{r.runs.length === 1 && <Link className="link text-[13px] font-medium" to={`/run/${r.runs[0].id}`}>See run</Link>}</Card>}
+      {!path && (r.runs.length > 0 || r.apps.length > 0) && <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"><Track runs={r.runs} apps={r.apps} />{r.runs.length === 1 && <Link className="link text-[14px] font-medium" to={`/run/${r.runs[0].id}`}>See run</Link>}</Card>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3"><RefPicker r={r} page="" path={path} />{path && <Path repo={r.name} refName={refName} path={path} />}</div>
         {r.branches.some((b) => b.name === ref) && <div className="flex gap-2">{ref !== r.default_branch && <Link className={button('outline')} to={at(r.name, '/review', { branch: ref })}><GitMerge className="h-3.5 w-3.5" aria-hidden />Review and merge</Link>}<Link className={button('outline')} to={at(r.name, '/edit', { ref, path: folder, new: 1 })}><Plus className="h-3.5 w-3.5" aria-hidden />Add file</Link></div>}
@@ -67,13 +67,13 @@ export function TreePage() {
               return (
                 <tr key={i.name} className="transition-colors hover:bg-surface-subtle [&:not(:first-child)]:border-t">
                   <td className="px-4 py-2"><span className="flex items-center gap-2.5"><Icon className={cn('h-4 w-4 flex-shrink-0 text-ink-muted', i.type === 'tree' && 'fill-brand-400/25 text-brand-400')} aria-hidden />{i.type === 'commit' ? i.name : <Link className="quiet truncate" to={at(r.name, i.type === 'tree' ? '' : '/file', { ref: refName, path: folder + i.name })}>{i.name}</Link>}</span></td>
-                  <td className="hidden px-4 py-2 text-[13px] text-ink-muted sm:table-cell">{i.change && <Link className="quiet block truncate" to={at(r.name, `/commit/${i.change.sha}`)}>{i.change.subject}</Link>}</td>
-                  <td className="whitespace-nowrap py-2 pr-4 text-right text-[13px] text-ink-muted">{i.change && <When t={i.change.time} />}</td>
+                  <td className="hidden px-4 py-2 text-[14px] text-ink-muted sm:table-cell">{i.change && <Link className="quiet block truncate" to={at(r.name, `/commit/${i.change.sha}`)}>{i.change.subject}</Link>}</td>
+                  <td className="whitespace-nowrap py-2 pr-4 text-right text-[14px] text-ink-muted">{i.change && <When t={i.change.time} />}</td>
                 </tr>
               )
             })}</tbody></table>
         </Card>
-        {t.readme && <Card><Bar><span className="font-medium">{t.readme.name}</span></Bar>{t.readme.html != null ? <Markdown html={t.readme.html} repo={r.name} refName={refName} folder={path} /> : <pre className="md whitespace-pre-wrap font-mono !text-[13px]">{t.readme.text}</pre>}</Card>}
+        {t.readme && <Card><Bar><span className="font-medium">{t.readme.name}</span></Bar>{t.readme.html != null ? <Markdown html={t.readme.html} repo={r.name} refName={refName} folder={path} /> : <pre className="md whitespace-pre-wrap font-mono !text-[14px]">{t.readme.text}</pre>}</Card>}
       </>}
     </>
   )
