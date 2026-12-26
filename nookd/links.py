@@ -16,7 +16,7 @@ from .cloudflare import CloudflareError, Refused, change
 MOST = 50                         # emails for one app
 _lock = threading.RLock()         # one change at Cloudflare at a time
 _steps, _off = {}, set()          # by link: what it is doing, and which were turned off meanwhile
-TEST = {"for": 90, "every": 2, "patient": 30}    # seconds
+TEST = {"for": 90, "every": 2, "settle": 20}    # seconds
 
 
 class LinkError(Exception):
@@ -232,37 +232,38 @@ def _make(id_):
     _test(id_, host, row["team"], cloudflare.ask(key, f"/zones/{row['zone']}")["result"].get("name_servers") or [])
 
 
-def _visit(host, servers, patient):
-    """What a stranger gets there, or None. `patient`: rather nothing than asking this Mac's own network too early."""
-    if config.OUTSIDE:
-        return outside.visit(host)
-    found = outside.look_up(host, servers)
-    if found is None:         # this network doesn't let Nook ask them
-        return None if patient else outside.visit(host)
-    return next((said for address in found if (said := outside.visit(host, address))), None)
-
-
 def _asks(answer, team):
     """Whether that is Cloudflare's own sign-in page for this account."""
     to = urlsplit((answer or (0, ""))[1] or "")
     return bool(answer) and answer[0] in (302, 303, 307) and to.scheme == "https" and to.hostname == team
 
 
+def _live(host, servers, began):
+    """Whether the name can be found. If a browser looks it up too early, its network remembers that it doesn't exist."""
+    if config.OUTSIDE:
+        return True
+    found = outside.look_up(host, servers)
+    return time.time() > began + TEST["settle"] if found is None else bool(found)
+
+
 def _test(id_, host, team, servers):
     began, last = time.time(), None
     while True:
         _say(id_, "Testing it from the outside…")
-        last = _visit(host, servers, time.time() < began + TEST["patient"]) or last
+        last = outside.visit(host, team) or last
         if _asks(last, team):
-            return
-        if last and last[0] < 300:
+            if _live(host, servers, began):
+                return
+        elif last and last[0] < 300:
             raise LinkError("The address opened without asking for an email, so Nook turned it off.")
         if time.time() > began + TEST["for"]:
             break
         time.sleep(TEST["every"])
+    if _asks(last, team):
+        raise LinkError(f"The email check works, but {host} didn't go live at Cloudflare in time, so Nook turned the link off. Try again in a few minutes.")
     if last:
         raise LinkError(f"Strangers didn't get Cloudflare's sign-in page (the answer was {last[0]}), so Nook turned the link off. Try again in a few minutes.")
-    raise LinkError(f"Nook couldn't open {host} to test it, so it turned the link off. Check your internet connection and try again in a few minutes.")
+    raise LinkError(f"Nook couldn't reach Cloudflare to test {host}, so it turned the link off. Check your internet connection and try again.")
 
 
 # ---------- turning off ----------

@@ -137,7 +137,7 @@ class Links(unittest.TestCase):
         threading.Thread(target=web.serve_forever, args=(0.02,), daemon=True).start()
         base = f"http://127.0.0.1:{web.server_port}"
         for p in (mock.patch.multiple(config, CLOUDFLARE=base, OUTSIDE=base + "/outside", CLOUDFLARED=str(exe), KEYCHAIN=str(self.dir / "keychain")),
-                  mock.patch.dict(links.TEST, {"for": 0.6, "every": 0.05})):
+                  mock.patch.dict(links.TEST, {"for": 0.6, "every": 0.05, "settle": 0.1})):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(shutil.rmtree, self.dir)
@@ -305,7 +305,7 @@ class Links(unittest.TestCase):
                 self.assertRegex(row["error"], says)
                 self.nothing_left()
         with mock.patch.object(config, "OUTSIDE", "http://127.0.0.1:1"):
-            self.assertIn("couldn't open shop.example.com", self.share()["error"])
+            self.assertIn("couldn't reach Cloudflare to test shop.example.com", self.share()["error"])
         self.nothing_left()
 
     def test_a_check_that_is_not_what_nook_asked_for(self):
@@ -503,16 +503,37 @@ class Outside(unittest.TestCase):
 
     def test_no_use(self):
         self.assertIsNone(self.ask(self.reply(0x8405)))                                          # refused
+        self.assertIsNone(self.ask(self.reply(0x8183)))                                          # a router that answers in its place, from memory
         self.assertIsNone(self.ask(lambda q: b"\0\0" if q[:2] != b"\0\0" else b"\1\1"))          # cut short
         self.assertIsNone(self.ask(lambda q: bytes([q[0] ^ 1]) + self.reply(0x8400)(q)[1:]))     # meant for someone else
         self.assertIsNone(outside.look_up("shop.example.com", []))
 
-    def test_when_the_macs_own_network_is_asked(self):
-        """Only if the name servers can't be reached, and not right away: it would remember a "no"."""
-        for found, patient, visits in (([], True, []), ([], False, []), (None, True, []), (None, False, [("h",)]), (["192.0.2.1", "192.0.2.2"], True, [("h", "192.0.2.1"), ("h", "192.0.2.2")])):
-            with mock.patch.object(config, "OUTSIDE", None), mock.patch.object(outside, "look_up", return_value=found), mock.patch.object(outside, "visit", return_value=None) as visit:
-                self.assertIsNone(links._visit("h", ["ns"], patient))
-                self.assertEqual([c.args for c in visit.call_args_list], visits)
+    def test_ready_only_when_the_name_is_live(self):
+        """Else the first browser to look would make its network remember that it doesn't exist."""
+        sign_in = (302, f"https://{TEAM}/cdn-cgi/access/login")
+        for found, said in (([[], [], ["192.0.2.1"]], None), ([None] * 99, None), ([[]] * 99, "didn't go live")):
+            with self.subTest(str(found[:3])), mock.patch.object(config, "OUTSIDE", None), mock.patch.object(outside, "look_up", side_effect=found) as asked, \
+                    mock.patch.object(outside, "visit", return_value=sign_in), mock.patch.dict(links.TEST, {"for": 0.5, "every": 0.02, "settle": 0.2}):
+                began = time.time()
+                if said:
+                    with self.assertRaisesRegex(links.LinkError, said):
+                        links._test(0, "h", TEAM, ["ns"])
+                else:
+                    links._test(0, "h", TEAM, ["ns"])
+                if found[0] is None:
+                    self.assertGreater(time.time() - began, 0.2)       # nobody to ask, so it waits a while
+                elif not said:
+                    self.assertEqual(asked.call_count, 3)
+
+    def test_its_name_is_never_looked_up(self):
+        names = []
+
+        def find(name, *_):
+            names.append(name)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 1))]
+        with mock.patch.object(config, "OUTSIDE", None), mock.patch.object(socket, "getaddrinfo", find), mock.patch.object(socket, "create_connection", side_effect=OSError) as to:
+            self.assertIsNone(outside.visit("shop.example.com", TEAM))
+        self.assertEqual((names, to.call_args.args[0][0]), ([TEAM], "127.0.0.1"))
 
 
 @unittest.skipUnless(shutil.which("cloudflared"), "cloudflared isn't installed")

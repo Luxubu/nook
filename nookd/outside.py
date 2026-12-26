@@ -1,8 +1,11 @@
-"""Opens a public address the way a stranger elsewhere would.
+"""Opens a public address the way a stranger elsewhere would, without looking up its name.
 
 A new address takes a few seconds to go live. If this Mac asked its own network for it too early, that network would
-remember "doesn't exist" for up to half an hour, for Nook and for your browser. So Nook asks the domain's own name
-servers, which remember nothing, and connects straight to what they answer."""
+remember "doesn't exist" for up to half an hour, for Nook and for your browser. So Nook goes to one of Cloudflare's
+servers that it can find already, and asks that for the address. All of them know every address.
+
+Whether the name is live too is asked of the domain's own name servers. Some routers and VPNs answer for them, from
+memory. Such an answer isn't marked as the owner's, and Nook ignores it."""
 import http.client
 import secrets
 import socket
@@ -34,7 +37,7 @@ def _answer(id_, data):
     """The addresses in a name server's answer. None if it isn't a proper one."""
     try:
         got, flags, questions, answers = struct.unpack(">HHHH", data[:8])
-        if got != id_ or not flags & 0x8000 or flags & 15 not in (0, 3):      # 3: there is no such name
+        if got != id_ or not flags & 0x8000 or not flags & 0x0400 or flags & 15 not in (0, 3):      # 0x0400: from the owner. 3: there is no such name
             return None
         at, found = 12, []
         for _ in range(questions):
@@ -79,23 +82,29 @@ class _Straight(http.client.HTTPSConnection):
         self.sock = self._context.wrap_socket(socket.create_connection((self.address, self.port), self.timeout), server_hostname=self.host)
 
 
-def visit(host, address=None):
-    """What a stranger gets: (status, where they are sent). None if there is no answer."""
-    if address:
+def visit(host, door):
+    """What a stranger gets: (status, where they are sent). None if there is no answer. `door` is a name at Cloudflare that works already."""
+    if config.OUTSIDE:
+        try:
+            with cloudflare.stay.open(urllib.request.Request(f"{config.OUTSIDE}/{host}", headers=HEADERS), timeout=10) as r:
+                return r.status, None
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, e.headers.get("Location")
+        except OSError:
+            return None
+    try:
+        addresses = {x[4][0] for x in socket.getaddrinfo(door, 443, socket.AF_INET, socket.SOCK_STREAM)}
+    except OSError:
+        return None
+    for address in sorted(addresses):
         c = _Straight(host, address)
         try:
             c.request("GET", "/", headers=HEADERS)
             r = c.getresponse()
             return r.status, r.headers.get("Location")
         except (OSError, http.client.HTTPException):
-            return None
+            continue
         finally:
             c.close()
-    try:
-        with cloudflare.stay.open(urllib.request.Request(f"{config.OUTSIDE}/{host}" if config.OUTSIDE else f"https://{host}/", headers=HEADERS), timeout=10) as r:
-            return r.status, None
-    except urllib.error.HTTPError as e:
-        with e:
-            return e.code, e.headers.get("Location")
-    except (OSError, http.client.HTTPException):
-        return None
+    return None
