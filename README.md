@@ -4,7 +4,7 @@
 
 Nook is a small, private home for your side projects. It keeps your git repos, runs your tests on every push, puts the new version live on your Mac if they pass, and tells you when an app goes down. There's no account and no server to rent.
 
-![Nook's home page: three projects, each with its tests, its deploy and the address of the running app](docs/images/home.png)
+![Nook's home page: what needs attention, and three projects that are live, each with its address](docs/images/home.png)
 
 ## What you get
 

@@ -27,6 +27,20 @@ export const AppBadge = ({ s }: { s: AppStatus }) => <Badge tone={APP[s][1]}><Do
 export const Sha = ({ repo, sha }: { repo: string; sha: string }) => <Link className="quiet font-mono text-xs" to={at(repo, `/commit/${sha}`)}>{sha.slice(0, 7)}</Link>
 export const AppLink = ({ port }: { port: number }) => <Out href={`http://localhost:${port}`}>localhost:{port}</Out>
 
+/** How an app is, by what Nook saw when it last looked: one that runs can still give no answer, and one that seems to have crashed may only be waiting for Docker. */
+const how = (a: AppBrief): [string, Tone] => a.seen === 'unknown' && ['running', 'crashed'].includes(a.status) ? ['Off for now', 'idle'] : a.seen === 'down' && a.status === 'running' ? WATCH.down : APP[a.status]
+
+/** The same as Track in a few words when all is well. The steps are only worth showing when one is busy or failed. */
+export function Health({ runs, apps }: { runs: Run[]; apps: AppBrief[] }) {
+  if (runs.some((r) => r.status !== 'success') || apps.some((a) => !['ok', 'idle'].includes(how(a)[1]))) return <Track runs={runs} apps={apps} />
+  return (
+    <ul aria-label="State" className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] font-medium text-ink-secondary">
+      {apps.map((a) => <li key={a.id} className="inline-flex items-center gap-1.5"><Dot tone={how(a)[1]} />{how(a)[0]}{how(a)[1] === 'ok' && <AppLink port={a.port} />}</li>)}
+      {!apps.length && <li><Link to={`/run/${runs[0].id}`} className="quiet inline-flex items-center gap-1.5"><Mark s="success" label="" />Passed</Link></li>}
+    </ul>
+  )
+}
+
 /** How a repo's pipelines last went on its main branch, and its apps. */
 export function Track({ runs, apps = [] }: { runs: Run[]; apps?: AppBrief[] }) {
   if (runs.length < 2) return <Line run={runs[0] ?? null} apps={apps} />
@@ -38,7 +52,7 @@ export function Track({ runs, apps = [] }: { runs: Run[]; apps?: AppBrief[] }) {
     </ul>
   )
 }
-const App = ({ a }: { a: AppBrief }) => <span className="inline-flex items-center gap-1.5"><Dot tone={APP[a.status][1]} pulse={a.status === 'deploying'} title={APP[a.status][0]} /><AppLink port={a.port} /><span className="sr-only">: {APP[a.status][0]}</span></span>
+const App = ({ a }: { a: AppBrief }) => <span className="inline-flex items-center gap-1.5"><Dot tone={how(a)[1]} pulse={a.status === 'deploying'} title={how(a)[0]} />{how(a)[1] === 'bad' && <span className="text-bad" aria-hidden>{how(a)[0]}</span>}<AppLink port={a.port} /><span className="sr-only">: {how(a)[0]}</span></span>
 /** From commit to jobs to the live app, in one line. */
 function Line({ run, apps }: { run: Run | null; apps: AppBrief[] }) {
   const steps: React.ReactNode[] = []

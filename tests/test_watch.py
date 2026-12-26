@@ -285,6 +285,8 @@ apps:
         api("PUT", "/repos/butt/secrets", {"name": "K", "value": "s3cr3t-value"})
         item = lambda: next((i for i in api("GET", "/watch")["items"] if i["kind"] == "nook" and i["name"] == "butt"), None)
         wait(lambda: (i := item()) and i["state"] == "up", 30, "for the app")
+        seen = lambda: next(r for r in api("GET", "/overview")["repos"] if r["name"] == "butt")["apps"][0]["seen"]
+        wait(lambda: seen() == "up", 5, "for the home page to know")
         # Off until allowed, whatever is asked
         self.assertEqual(item()["buttons"], [])
         self.assertEqual(item()["locked"], [{"repo": "butt", "names": ["Say hello", "Fail", "Slow"], "own": False}])

@@ -6,7 +6,7 @@ import { at } from '../lib/links'
 import { cn } from '../lib/format'
 import { Attention } from '../components/Attention'
 import { useTitle } from '../components/Layout'
-import { RunRow, Track } from '../components/status'
+import { Health, RunRow } from '../components/status'
 import { button, Card, H2, Head, Loading, Page, Problem, When } from '../components/ui'
 
 const STARTS = [
@@ -34,7 +34,7 @@ export default function Home() {
           <li key={r.id} className="relative flex flex-col gap-3 rounded-xl border bg-surface p-5 shadow-card transition hover:border-border-strong hover:shadow-card-hover">
             <div className="flex items-baseline justify-between gap-3"><h2 className="truncate text-base font-semibold"><Link to={at(r.name)} className="after:absolute after:inset-0 after:rounded-xl">{r.name}</Link></h2><span className="text-[14px] text-ink-muted">{r.commit && <When t={r.commit.time} />}</span></div>
             <p className={cn('truncate text-ink-muted', r.status === 'failed' && 'text-bad')}>{r.status === 'importing' ? 'Importing…' : r.status === 'failed' ? "The import didn't work" : r.commit ? r.commit.subject : 'Empty. Open it to see how to push your code.'}</p>
-            <div className="mt-auto [&_a]:relative [&_a]:z-10">{r.runs.length || r.apps.length ? <Track runs={r.runs} apps={r.apps} /> : r.commit && <p className="text-[14px] text-ink-muted">{r.pipelines ? <>Nothing has run on the main branch yet. <Link className="link underline" to={at(r.name, '/pipelines')}>See pipelines</Link></> : <><Link className="link underline" to={at(r.name, '/pipelines')}>Set up a pipeline</Link> to test and deploy this repo.</>}</p>}</div>
+            <div className="mt-auto [&_a]:relative [&_a]:z-10">{r.runs.length || r.apps.length ? <Health runs={r.runs} apps={r.apps} /> : r.commit && <p className="text-[14px] text-ink-muted">{r.pipelines ? <>Nothing has run on the main branch yet. <Link className="link underline" to={at(r.name, '/pipelines')}>See pipelines</Link></> : <><Link className="link underline" to={at(r.name, '/pipelines')}>Set up a pipeline</Link> to test and deploy this repo.</>}</p>}</div>
           </li>
         ))}
       </ul>

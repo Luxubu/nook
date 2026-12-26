@@ -8,6 +8,7 @@ import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
 import { useTitle } from '../components/Layout'
 import { AppLinkCard, ShareButton } from '../components/Share'
+import { OpenDocker } from '../components/OpenDocker'
 import { FolderLine } from '../components/Folder'
 import { AppBadge, AppLink, Mark, showLog, WATCH } from '../components/status'
 import { Act, ask, Badge, Button, button, Card, Dot, Empty, Field, FormSheet, H2, Head, Loading, Mono, Notice, open, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
@@ -64,22 +65,24 @@ export function AppsPage() {
   const client = useQueryClient(), [, redraw] = useState(0), { data: d, error } = useQuery({ ...q.watch(), refetchInterval: 2500 }), { data: apps } = useQuery({ ...q.apps(''), refetchInterval: 2500 })
   if (!d) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
   const seen = d.items.filter((i) => hiddenToo || !i.hidden), hidden = d.items.filter((i) => i.hidden).length, by = (...s: WatchState[]) => seen.filter((i) => s.includes(i.state))
-  const down = by('down'), on = by('up', 'updating', 'unknown'), off = by('stopped'), apps_ = on.filter((i) => i.kind !== 'background'), background = on.filter((i) => i.kind === 'background'), tuck = off.filter((i) => i.kind === 'docker' && !i.hidden), bad = down.length > 0 || d.docker === false
-  const head = !d.ready ? 'Looking at your apps…' : down.length ? `${down.length === 1 ? down[0].name + ' is' : down.length + ' apps are'} down` : d.docker === false ? "Docker isn't running" : !on.length ? 'Nothing is running' : off.length ? 'Nothing is down' : 'Everything is running'
-  const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} />)}</ul></Card>
+  const down = by('down'), noDocker = d.docker === false, waits = (i: Watched) => noDocker && i.state === 'unknown' && i.kind !== 'site', on = by('up', 'updating', 'unknown').filter((i) => !waits(i)), waiting = seen.filter(waits), off = by('stopped'), apps_ = on.filter((i) => i.kind !== 'background'), background = on.filter((i) => i.kind === 'background'), tuck = off.filter((i) => i.kind === 'docker' && !i.hidden), bad = down.length > 0 || noDocker
+  const head = !d.ready ? 'Looking at your apps…' : down.length ? `${down.length === 1 ? down[0].name + ' is' : down.length + ' apps are'} down` : noDocker ? "Docker isn't running" : !on.length ? 'Nothing is running' : off.length ? 'Nothing is down' : 'Everything is running'
+  const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} waits={waits(i)} />)}</ul></Card>
   return (
     <Page>
       <Head title="Apps"><Link className={button('outline')} to="/apps/links"><Globe className="h-3.5 w-3.5" aria-hidden />Public links</Link><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
       <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
-        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-base font-semibold">{head}</b><Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-base font-semibold">{head}</b>{noDocker && !down.length && <p className="text-ink-secondary">Your Docker apps are off until you open it.</p>}<Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
+        <div className="flex flex-wrap items-center gap-2">
+          {noDocker && !down.length && <OpenDocker />}
           <Act small icon={d.alerts ? Bell : BellOff} act={async () => { await api('PUT', '/watch/alerts', { on: !d.alerts }); toast(d.alerts ? 'Notifications are off' : 'Nook will tell you when an app goes down'); await refresh(client) }}>Mac notifications {d.alerts ? 'on' : 'off'}</Act>
           {d.alerts && <Act small act={async () => { await api('POST', '/watch/test'); toast("Sent. If you don't see it, allow notifications for Script Editor in System Settings.") }}>Send a test</Act>}
         </div>
       </Card>
-      {d.docker === false && <Notice tone="bad">Open Docker Desktop to bring your Docker apps back. Web addresses are still being watched.</Notice>}
+      {noDocker && down.length > 0 && <Notice className="flex flex-wrap items-center justify-between gap-3"><p>Docker isn't running. Your Docker apps are off until you open it.</p><OpenDocker /></Notice>}
       {down.length > 0 && <div className="space-y-3"><H2>Down</H2>{list(down)}</div>}
       {apps_.length > 0 && <div className="space-y-3"><H2>Running</H2>{list(apps_)}</div>}
+      {waiting.length > 0 && <div className="space-y-3"><H2>Off for now</H2>{list(waiting)}</div>}
       {background.length > 0 && <div className="space-y-3"><H2>Background programs</H2>{list(background)}</div>}
       {d.programs.length > 0 && <div className="space-y-3"><H2>Open when needed</H2><Card><ul>{d.programs.map((p) => <ProgramRow key={p.key} p={p} />)}</ul></Card></div>}
       {d.ready && !seen.length && !d.programs.length && <Empty title="No apps yet" icon={Boxes}><p>An app appears here when a pipeline deploys it, or when you start one with Docker. You can also add a web address to watch.</p></Empty>}
@@ -97,9 +100,9 @@ export function AppsPage() {
   )
 }
 
-function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
+function WatchRow({ i, app, waits }: { i: Watched; app?: AppFull; waits?: boolean }) {
   const client = useQueryClient(), [on, setOn] = useState(opened.has(i.key)), parts = i.parts ?? [], code = i.repo ?? i.buttons[0]?.repo ?? i.locked[0]?.repo
-  const links = [...(i.url ? [[i.url, bare(i.url)]] : i.state === 'stopped' ? [] : (i.ports ?? []).map((p) => [`http://localhost:${p}`, `localhost:${p}`])), ...(i.link ? [[i.link, 'Control page']] : [])]
+  const links = [...(i.url ? [[i.url, bare(i.url)]] : i.state === 'stopped' || waits ? [] : (i.ports ?? []).map((p) => [`http://localhost:${p}`, `localhost:${p}`])), ...(i.link ? [[i.link, 'Control page']] : [])]
   const set = (data: Record<string, unknown>) => api('PATCH', '/watch', { key: i.key, ...data }).then(() => refresh(client))
   return (
     <li className="[&:not(:first-child)]:border-t">
@@ -111,11 +114,11 @@ function WatchRow({ i, app }: { i: Watched; app?: AppFull }) {
             {i.state === 'down' && i.note && <span className="block text-[14px] text-bad">{i.note}</span>}</span>
         </button>
         <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
-        {i.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{i.busy.replace('…', '')}</Badge> : <Badge tone={WATCH[i.state][1]}><Dot tone={WATCH[i.state][1]} pulse={i.state === 'updating'} className="h-1.5 w-1.5" />{WATCH[i.state][0]}</Badge>}
+        {i.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{i.busy.replace('…', '')}</Badge> : <Badge tone={WATCH[i.state][1]}><Dot tone={WATCH[i.state][1]} pulse={i.state === 'updating'} className="h-1.5 w-1.5" />{waits ? 'Off' : WATCH[i.state][0]}</Badge>}
       </div>
       {on && <div className="space-y-4 border-t bg-surface-subtle px-4 py-4 sm:pl-11">
         {i.about && <p className="text-ink-secondary">{i.about}</p>}
-        {i.note && !['stopped', 'down'].includes(i.state) && <Notice>{i.note}</Notice>}
+        {i.note && !waits && !['stopped', 'down'].includes(i.state) && <Notice>{i.note}</Notice>}
         <Sub><span>{i.kind === 'site' && i.state === 'up' ? 'Watched without problems since' : SINCE[i.state]} <When t={i.since} /></span>{i.state === 'up' && i.cpu != null && <span>{i.cpu}% of one processor core</span>}</Sub>
         {code && <FolderLine repo={code} />}
         {i.kind === 'background' && <p className="text-[14px] text-ink-muted">Nook only watches this one: it can't start or stop it, and doesn't read what it writes. <Link className="link font-medium" to={at(i.repo!, '', { path: i.folder })}>See its code</Link></p>}

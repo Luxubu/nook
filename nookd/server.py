@@ -170,9 +170,12 @@ def text_field(data, key, what, limit=200, required=True):
 @api("/overview")
 def overview():
     repos = db.q("SELECT id,name,description,status,error,updated FROM repos ORDER BY updated DESC")
+    seen = {w["key"]: w["state"] for w in db.q("SELECT key,state FROM watch WHERE key LIKE 'app:%'")}
     for r in repos:
         r.update(latest(r) if r["status"] == "ready" else {"runs": [], "tests": None, "pipelines": 0})
         r["apps"] = db.q(APP + " WHERE a.repo_id=? ORDER BY a.name", r["id"])
+        for a in r["apps"]:
+            a["seen"] = seen.get(f"app:{a['id']}")
         if r["status"] == "ready":
             sha = gitops.try_resolve(r["name"], "HEAD")
             r["commit"] = gitops.log(r["name"], sha, count=1)[0] if sha else None

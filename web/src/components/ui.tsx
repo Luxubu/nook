@@ -5,7 +5,7 @@ import { says } from '../lib/api'
 import { ago, cn } from '../lib/format'
 
 // ---------- small shared state ----------
-function store<T>(value: T) {
+export function store<T>(value: T) {
   const subs = new Set<() => void>()
   return {
     get: () => value,

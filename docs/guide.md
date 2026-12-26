@@ -24,6 +24,8 @@ Press ⌘K anywhere in Nook to jump to a repo, run or app.
 
 The home page starts with what needs you: tests that failed, an app that is down, a missing backup, or work you haven't pushed. Each has a button that takes you there. If there is nothing, it says **All good**.
 
+Below that is a card for each repo. While all is well, it only says **Live**, with the address, or **Passed** if the repo has no app. While something is running, or after it failed, the card shows every step, so you can see which one.
+
 Each repo shows how **every** pipeline last went on its main branch, and its dot is red if any of them failed. Runs on other branches, and old commits you run again, don't change it.
 
 ## Pipelines

@@ -8,7 +8,7 @@ import { at } from '../lib/links'
 import { setTheme, useTheme, type Theme } from '../lib/theme'
 import { RUN } from './status'
 import { Button, Dialogs, Dot, Notice, Toasts } from './ui'
-import { OpenDocker } from './OpenDocker'
+import { OpenDocker, usePageSaysIt } from './OpenDocker'
 import { openPalette, usePaletteKey } from './Palette'
 
 export function useTitle(t: string) { useEffect(() => { document.title = t ? `${t} · Nook` : 'Nook' }, [t]) }
@@ -33,7 +33,7 @@ export default function Layout() {
   const client = useQueryClient(), here = useLocation(), go = useNavigate()
   const { data, error } = useQuery({ ...q.overview(), refetchInterval: 3000 })
   const { data: health } = useQuery({ ...q.status(), refetchInterval: 5000 })
-  const [menu, setMenu] = useState(false)
+  const [menu, setMenu] = useState(false), dockerSaid = usePageSaysIt()
   const [said, setSaid] = useState('')
   usePaletteKey()
   useEffect(() => { setMenu(false); const t = setTimeout(() => setSaid(document.title), 300); return () => clearTimeout(t) }, [here.pathname])
@@ -79,7 +79,7 @@ export default function Layout() {
           ))}
         </div>
         <div className="space-y-2 border-t p-2 text-xs">
-          {health && !health.docker && <div className="space-y-2 rounded-lg bg-warn-soft px-3 py-2.5 text-warn"><p>Docker isn't running. Docker jobs and apps need it.</p><OpenDocker /></div>}
+          {health && !health.docker && !dockerSaid && <div className="space-y-2 rounded-lg bg-warn-soft px-3 py-2.5 text-warn"><p>Docker isn't running. Docker jobs and apps need it.</p><OpenDocker menu /></div>}
           {health && health.free_gb < 10 && <p className="rounded-lg bg-warn-soft px-3 py-2.5 text-warn">Only {health.free_gb} GB of disk space is left.</p>}
           <ThemeChoice />
         </div>

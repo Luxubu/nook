@@ -35,7 +35,7 @@ def count(n, one, many=None):
 def _apps():
     s = monitor._state
     if s["docker"] is False:
-        yield {"key": "docker", "tone": "bad", "text": "Docker isn't running", "note": "Your Docker apps and pipelines need it. Open Docker Desktop.", "to": "/apps", "action": "See apps"}
+        yield {"key": "docker", "tone": "bad", "text": "Docker isn't running", "note": "Your Docker apps and pipelines need it.", "to": "/apps", "action": "See apps"}
     for name, note in monitor.down_now():
         yield {"key": "app:" + name, "tone": "bad", "text": f"{name} is down", "note": note, "to": "/apps", "action": "Open"}
     if s["disk"] and s["disk"]["low"]:

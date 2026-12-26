@@ -12,7 +12,7 @@ export interface Tests { passed: number; failed: number; skipped: number; names:
 export interface Job extends JobBrief { needs: string[]; where: string; port: number | null; steps: Step[]; tests?: Tests | null; broke?: string | null }
 export interface RunFull extends Run { jobs: Job[] }
 export type AppStatus = 'running' | 'deploying' | 'stopped' | 'crashed' | 'failed' | 'new'
-export interface AppBrief { id: number; name: string; type: 'docker' | 'static' | 'process'; port: number; status: AppStatus; desired: string; note: string | null; release_id: number | null; repo: string }
+export interface AppBrief { id: number; name: string; type: 'docker' | 'static' | 'process'; port: number; status: AppStatus; desired: string; note: string | null; release_id: number | null; repo: string; seen?: WatchState | null }
 export interface Release { id: number; run_id: number; number: number; sha: string; message: string; status: 'ready' | 'failed' | 'building' | 'removed'; error: string | null; created: number }
 export interface AppFull extends AppBrief { releases: Release[] }
 export interface Commit { sha: string; author: string; time: number; subject: string; body: string }

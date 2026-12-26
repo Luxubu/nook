@@ -85,6 +85,61 @@ test('Docker that cannot be opened, or closes at the last moment', async ({ page
   await expect(page.getByRole('alert')).toContainText('The example needs Docker')
 })
 
+test('Docker is mentioned once on each page @every', async ({ page, nook }) => {
+  let docker = false
+  await nook.repo('any', FILES)
+  const w = WATCH(), gone = watched({ key: 'app:9', kind: 'nook', name: 'mine', original: 'mine', repo: 'any', state: 'unknown', note: "Docker isn't running." })
+  const need = { ready: true, items: [{ key: 'docker', tone: 'bad', text: "Docker isn't running", note: 'Your Docker apps and pipelines need it.', to: '/apps', action: 'See apps' }] }
+  await page.route('**/api/status', (r) => r.fulfill({ json: { docker, free_gb: 50, down: 0, backup: null } }))
+  await page.route('**/api/attention', (r) => r.fulfill({ json: docker ? { ready: true, items: [] } : need }))
+  await page.route('**/api/watch', (r) => r.fulfill({ json: { ...w, docker, items: down ? [gone, w.items[2]] : [gone] } }))
+  await page.route('**/api/docker/open', (r) => r.fulfill({ json: { ok: true } }))
+  let down = false
+  const said = page.getByText(/Docker isn't running/), button = page.getByRole('button', { name: 'Open Docker' }), main = page.getByRole('main'), nav = page.getByRole('navigation', { name: 'Main' })
+  await page.goto('/runs')
+  await expect(nav.getByRole('button', { name: 'Open Docker' })).toBeVisible() // this page says nothing about it, so the menu does
+  for (const u of ['/', '/apps']) {
+    await page.goto(u)
+    await expect(main.getByRole('button', { name: 'Open Docker' })).toBeVisible()
+    await expect(button).toHaveCount(1); await expect(said).toHaveCount(1)
+    await shot(page, 'docker-off-' + (u.slice(1) || 'home'))
+  }
+  await expect(main.getByRole('heading', { name: 'Off for now' })).toBeVisible()
+  await expect(main).not.toContainText("Can't tell")
+  down = true // something else is down as well: both are said
+  await expect(main).toContainText('shop is down')
+  await expect(button).toHaveCount(1); await expect(said).toHaveCount(1)
+  await button.click()
+  await expect(main.getByRole('status').filter({ hasText: 'Opening Docker' })).toBeVisible()
+  await nav.getByRole('link', { name: 'Runs', exact: true }).click()
+  await expect(nav).toContainText('Opening Docker') // still known on another page
+  docker = true
+  await expect(page.getByText(/Opening Docker|Docker isn't running/)).toHaveCount(0)
+})
+
+test('the home page is quiet while all is well', async ({ page }) => {
+  const job = (name: string, status: string) => ({ id: 1, key: name, name, status, started: 1, finished: 2 })
+  const run = (status: string) => ({ id: 7, number: 1, name: 'Test and deploy', message: 'Change', status, event: 'push', branch: 'main', sha: 'a'.repeat(40), created: 1, started: 1, finished: 2, repo: 'shop', jobs: [job('test', status), job('deploy', 'success')] })
+  const app = (o: object) => ({ id: 3, name: 'shop', type: 'docker', port: 3999, status: 'running', desired: 'running', note: null, release_id: 1, repo: 'shop', seen: 'up', ...o })
+  let runs = [run('success')], apps = [app({})]
+  await page.route('**/api/overview', (r) => r.fulfill({ json: { repos: [{ id: 1, name: 'shop', description: '', status: 'ready', runs, apps, tests: 'success', pipelines: 1, commit: { sha: 'a'.repeat(40), author: 'Sam', time: 1, subject: 'Change', body: '' } }], runs: [], apps: [] } }))
+  const main = page.getByRole('main'), few = main.getByRole('list', { name: 'State' }), steps = main.getByRole('list', { name: 'Pipeline' })
+  await page.goto('/')
+  await expect(few).toHaveText(/^Live\s*localhost:3999$/)
+  await expect(steps).toHaveCount(0)
+  await shot(page, 'home-quiet')
+  apps = []; await page.reload(); await expect(few).toHaveText('Passed')
+  apps = [app({ status: 'stopped', seen: 'stopped' })]; await page.reload(); await expect(few).toHaveText('Stopped')
+  apps = [app({ seen: 'unknown' })]; await page.reload(); await expect(few).toHaveText('Off for now') // Docker is closed
+  apps = [app({ status: 'crashed', seen: 'unknown' })]; await page.reload(); await expect(few).toHaveText('Off for now')
+  apps = [app({ status: 'crashed', seen: 'down' })]; await page.reload(); await expect(steps).toContainText('Crashed')
+  apps = [app({ seen: 'down' })]; await page.reload(); await expect(steps).toContainText('Down'); await expect(few).toHaveCount(0) // it runs, but gives no answer
+  apps = [app({ status: 'deploying' })]; await page.reload(); await expect(steps).toContainText('deploy')
+  apps = [app({})]; runs = [run('failed')]; await page.reload(); await expect(steps).toContainText('Failedtest')
+  runs = [run('running')]; await page.reload(); await expect(steps).toContainText('Runningtest')
+  runs = [run('success')]; await page.reload(); await expect(few).toContainText('Live')
+})
+
 test('importing: a copy that works and one that does not', async ({ page, nook }) => {
   const { dir } = await nook.repo('source', FILES)
   await page.goto('/new?start=import')
