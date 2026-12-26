@@ -157,11 +157,16 @@ On the app, click **Share**, choose a name and list the email addresses. It take
 - **Send them the address yourself.** Nook and Cloudflare don't write to them until they open it.
 - **They aren't asked for a code every time.** Cloudflare remembers a sign-in for a while, also for your other links and apps that allow the same email. To see what a stranger sees, use a browser that never signed in, with every private window closed first.
 - **Who can open it** changes the list. If you remove someone, everybody has to sign in again.
-- **The link stays on until you turn it off.** It works while your Mac is awake, Nook is running and the app is started.
-- **Turn off** works at once, even without internet. If Nook can't remove the address and the email check at Cloudflare just then, it says so and you can try again.
+- **The link turns itself off** after 24 hours, or the time you choose. **Change time** starts the time again, or keeps the link on until you turn it off.
+- **It works while your Mac is awake**, Nook is running and the app is started. After your Mac slept, the page says how long the link couldn't be opened.
+- **Turn off** works at once, even without internet. If Nook can't remove the address and the email check at Cloudflare just then, it says so and keeps trying.
 - **There is no "anyone" option**, and Nook itself can't be shared.
 
 Webhooks and most phone apps can't get past the email check. Some apps also refuse addresses they don't know. Add the public address to the app's own list of allowed hosts then.
+
+### If a link stops working
+
+Nook looks at every link once in a while, both at Cloudflare and as a stranger would. If something has been wrong for two minutes, you get a notification, and it shows on the home page. That happens when your Mac loses its connection, or when someone changes or deletes what Nook made at Cloudflare. If a link ever opens without asking for an email, Nook turns it off at once.
 
 ### What Nook makes at Cloudflare
 

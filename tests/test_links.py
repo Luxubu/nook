@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-from nookd import cloudflare, config, db, deploy, keychain, links, monitor, outside, server, tunnel
+from nookd import cloudflare, config, db, deploy, keychain, links, linkwatch, monitor, outside, server, tunnel
 
 KEY, TEAM = "cfut_" + "a1B2" * 10, "sam.cloudflareaccess.com"
 
@@ -148,6 +149,13 @@ class Links(unittest.TestCase):
         self.repo = db.ex("INSERT INTO repos(name,created,updated) VALUES('shop',0,0)")
         self.app = self.add("web", 3001)
         tunnel._stop.clear()
+        linkwatch._seen.clear()
+        linkwatch._tries.clear()
+        linkwatch._state["at"] = 0
+        self.clock, self.told = time.time(), []
+        for p in (mock.patch.object(linkwatch, "time", types.SimpleNamespace(time=lambda: self.clock)), mock.patch.object(monitor, "tell", lambda *a: self.told.append(a))):
+            p.start()
+            self.addCleanup(p.stop)
         tunnel._now.update(p=None, text=None, port=None, error=None, tries=0, after=0)
         self.addCleanup(tunnel.shutdown)
 
@@ -397,6 +405,171 @@ class Links(unittest.TestCase):
         db.update("apps", self.app, desired="running", status="running", port=3055)
         tunnel.sync()
         self.assertEqual(self.rules()["shop.example.com"]["service"], "http://127.0.0.1:3055")
+
+    # ---------- turning off by itself ----------
+
+    def test_time_that_is_over(self):
+        row = self.share()
+        self.assertAlmostEqual(row["until"], time.time() + 24 * 3600, delta=20)          # a day, unless asked otherwise
+        db.update("links", row["id"], until=time.time() - 1)
+        tunnel.sync()
+        self.assertEqual(self.rules(), {})                      # closed by the tunnel itself, whatever else happens
+        linkwatch.look()
+        self.until(lambda: not links.info()["links"])
+        self.nothing_left()
+        self.assertEqual(self.told, [("shop.example.com is off", "Its 24 hours are over. Share the app again if you still need it.")])
+
+    def test_time_that_is_over_without_internet(self):
+        row = self.share()
+        db.update("links", row["id"], until=time.time() - 1)
+        with mock.patch.object(config, "CLOUDFLARE", "http://127.0.0.1:1"):
+            linkwatch.look()
+            self.quiet()
+            self.until(lambda: links.info()["links"][0]["left"])
+            self.assertEqual(self.rules(), {})
+            self.assertEqual(list(linkwatch.attention()), [])   # not worth a line before a second try
+            self.pass_time(130)
+            now, = linkwatch.attention()
+            self.assertEqual((now["tone"], now["text"]), ("warn", "shop.example.com is off, but not removed at Cloudflare yet"))
+        self.pass_time(130)                                     # it is finished without being asked
+        self.assertEqual(links.info()["links"], [])
+        self.nothing_left()
+
+    def test_why_it_failed_stays(self):
+        """What is left is removed later, but the reason must still be there to read."""
+        Account.outside = 403
+        Account.rule = lambda method, path, body: (500, "no") if method == "DELETE" else None
+        self.assertIn("answer was 403", self.share()["error"])
+        linkwatch.look()
+        Account.rule = None
+        self.pass_time(130)
+        self.nothing_left()
+        now, = links.info()["links"]
+        self.assertTrue(now["error"].startswith("Strangers didn't get") and links.LEFT not in now["error"] and not now["left"], now)
+
+    def test_more_time(self):
+        row = self.share()
+        server.change_link(row["id"], {"hours": 1})
+        self.assertAlmostEqual(links.info()["links"][0]["until"], time.time() + 3600, delta=20)
+        db.update("links", row["id"], until=time.time() - 1)
+        server.change_link(row["id"], {"hours": None})           # just in time
+        linkwatch.look()
+        now, = links.info()["links"]
+        self.assertEqual((now["state"], now["until"], now["hours"]), ("on", None, None))
+        self.assertEqual(set(self.rules()), {"shop.example.com"})
+        for bad in (0, -1, 2, "24", True, 1.0, 9999):
+            with self.assertRaisesRegex(links.LinkError, "isn't valid"):
+                links.keep_on(row["id"], bad)
+            with self.assertRaisesRegex(links.LinkError, "isn't valid"):
+                links.share(self.app, "x", ["a@b.co"], bad)
+        links.turn_off(row["id"])
+        with self.assertRaises(links.LinkError):
+            links.keep_on(row["id"], 24)
+
+    # ---------- saying so when it doesn't work ----------
+
+    def pass_time(self, seconds, step=30):
+        for _ in range(0, seconds, step):
+            self.clock += step
+            linkwatch.look()
+
+    def trouble(self):
+        return links.info()["links"][0]["trouble"]
+
+    def test_a_connection_that_drops(self):
+        self.share()
+        linkwatch.look()
+        with mock.patch.object(tunnel, "connected", return_value=False):
+            self.pass_time(120)
+            self.assertEqual((self.told, self.trouble()), ([], None))                        # a hiccup is no news
+            self.pass_time(30)
+            self.assertEqual(self.told, [("Problem with shop.example.com", "This Mac isn't connected to Cloudflare. Check its internet connection.")])
+            self.assertEqual([i["text"] for i in linkwatch.attention()], ["Problem with shop.example.com"])
+            self.pass_time(300)
+            self.assertEqual(len(self.told), 1)                                              # said once
+        self.pass_time(30)
+        self.assertEqual(self.told[1], ("shop.example.com works again", "The problem lasted 8 minutes."))
+        self.assertIsNone(self.trouble())
+        last = links.info()["links"][0]["last"]
+        self.assertEqual((last["to"] - last["from"], last["why"][:23]), (450, "This Mac isn't connecte"))
+        self.assertEqual(list(linkwatch.attention()), [])
+
+    def test_a_mac_that_slept(self):
+        """No notification each morning, but the page says so."""
+        self.share()
+        linkwatch.look()
+        self.clock += 8 * 3600
+        with mock.patch.object(tunnel, "connected", return_value=False):
+            linkwatch.look()                                    # it needs a moment to connect again
+        self.pass_time(30)
+        self.assertEqual(self.told, [])
+        last = links.info()["links"][0]["last"]
+        self.assertEqual((round(last["to"] - last["from"], -2), last["why"]), (8 * 3600, "This Mac was asleep."))
+
+    def test_changed_at_cloudflare(self):
+        everyone = {"decision": "allow", "include": [{"everyone": {}}]}
+
+        def widen():
+            next(iter(Account.apps.values()))["policies"].append(everyone)
+        for what, says in ((Account.dns.clear, "address is gone"), (Account.apps.clear, "email check is gone"), (widen, "email check was changed")):
+            with self.subTest(says):
+                self.told.clear()
+                row = self.share()
+                linkwatch.look()
+                self.assertIsNone(self.trouble())
+                what()
+                self.pass_time(480)
+                self.assertIn(says, self.trouble())
+                self.assertEqual(len(self.told), 1)
+                links.turn_off(row["id"])
+                Account.dns.clear()
+                Account.apps.clear()
+
+    def test_what_cannot_be_found_out_is_no_problem(self):
+        self.share()
+        with mock.patch.object(config, "CLOUDFLARE", "http://127.0.0.1:1"), mock.patch.object(config, "OUTSIDE", "http://127.0.0.1:1"):
+            self.pass_time(900)
+        self.assertEqual((self.told, self.trouble()), ([], None))
+
+    def test_a_link_that_stops_asking(self):
+        self.share()
+        linkwatch.look()
+        Account.outside = 200
+        self.pass_time(300)
+        self.assertEqual(self.rules(), {})                      # not after two minutes: at once
+        self.until(lambda: not links.info()["links"][0]["left"])
+        self.nothing_left()
+        self.assertIn("without asking for an email", links.info()["links"][0]["error"])
+        self.assertEqual(self.told, [("Nook turned off shop.example.com", "It opened without asking for an email.")])
+
+    def test_several_at_once(self):
+        self.share()
+        self.share(self.add("blog", 3002), "blog")
+        linkwatch.look()
+        with mock.patch.object(tunnel, "connected", return_value=False):
+            self.pass_time(180)
+        self.pass_time(30)
+        self.assertEqual([t for t, _ in self.told], ["Problem with 2 public links", "2 public links work again"])
+
+    def test_an_app_that_is_stopped_or_down(self):
+        self.share()
+        db.ex("INSERT INTO watch(key,state,since) VALUES(?,'down',0)", f"app:{self.app}")
+        self.addCleanup(db.ex, "DELETE FROM watch")
+        self.assertTrue(links.info()["links"][0]["down"])
+        db.update("apps", self.app, desired="stopped", status="stopped")
+        tunnel.sync()
+        self.pass_time(600)
+        self.assertEqual(self.told, [])                         # you stopped it yourself
+
+    def test_a_key_that_ends(self):
+        cf, day = monitor.setting("cloudflare", None), 86400
+        for expires, problem, says in ((None, None, None), (40 * day, None, None), (5 * day, None, "stops working soon"), (-day, None, "has expired"), (None, "x", "needs your attention")):
+            at = expires and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + expires))
+            monitor.set_setting("cloudflare", {**cf, "expires": at, "problem": problem})
+            self.assertEqual(says in (cloudflare.ending() or "") if says else cloudflare.ending() is None, True, (expires, cloudflare.ending()))
+        self.assertEqual(list(linkwatch.attention()), [])       # nobody needs it now
+        db.ex("INSERT INTO links(app_id,app,repo,host,emails,state,zone,account,team,created) VALUES(1,'a','r','h','[]','on','z','a','t',0)")
+        self.assertEqual([i["key"] for i in linkwatch.attention()], ["cloudflare"])
 
     # ---------- who can open it ----------
 

@@ -14,6 +14,8 @@ from . import cloudflare, config, db, keychain, monitor, outside, tunnel
 from .cloudflare import CloudflareError, Refused, change
 
 MOST = 50                         # emails for one app
+HOURS = (1, 24, 72, 168)          # how long a link can stay on, or None: until it is turned off
+LEFT = "Nook couldn't remove everything at Cloudflare yet"
 _lock = threading.RLock()         # one change at Cloudflare at a time
 _steps, _off = {}, set()          # by link: what it is doing, and which were turned off meanwhile
 TEST = {"for": 90, "every": 2, "settle": 20}    # seconds
@@ -21,6 +23,9 @@ TEST = {"for": 90, "every": 2, "settle": 20}    # seconds
 
 class LinkError(Exception):
     pass
+
+
+from . import linkwatch  # noqa: E402  (they use each other)
 
 
 class _TurnedOff(Exception):
@@ -50,6 +55,12 @@ def tidy_emails(emails):
     return out
 
 
+def tidy_hours(hours):
+    if hours is not None and (type(hours) is not int or hours not in HOURS):
+        raise LinkError("That request isn't valid.")
+    return hours
+
+
 def _get(id_):
     row = db.one("SELECT * FROM links WHERE id=?", id_)
     if not row:
@@ -62,14 +73,14 @@ def _left(row):
     return bool(row["dns_id"] or row["access_id"])
 
 
-def share(app_id, name, emails):
+def share(app_id, name, emails, hours=24):
     """Checks what can be checked at once, then does the rest in the background."""
     app = db.one("SELECT a.*, r.name repo FROM apps a JOIN repos r ON r.id=a.repo_id WHERE a.id=?", app_id)
     if not app:
         raise LinkError("That app no longer exists.")
     if app["port"] == config.PORT:
         raise LinkError("Nook itself can't be shared, because it has no password.")
-    name, emails = tidy_name(name), tidy_emails(emails)
+    name, emails, hours = tidy_name(name), tidy_emails(emails), tidy_hours(hours)
     if app["status"] != "running":
         raise LinkError("Start the app first.")
     cf = monitor.setting("cloudflare", None)
@@ -87,8 +98,8 @@ def share(app_id, name, emails):
             if _left(old):
                 raise LinkError(f"Nook still has to remove {old['host']} at Cloudflare. Do that first, under Public links.")
             db.ex("DELETE FROM links WHERE id=?", old["id"])
-        id_ = db.ex("INSERT INTO links(app_id,app,repo,host,emails,state,zone,account,team,created) VALUES(?,?,?,?,?,'starting',?,?,?,?)",
-                    app_id, app["name"], app["repo"], host, json.dumps(emails), cf["zone"], cf["account"]["id"], cf["team"], time.time())
+        id_ = db.ex("INSERT INTO links(app_id,app,repo,host,emails,hours,state,zone,account,team,created) VALUES(?,?,?,?,?,?,'starting',?,?,?,?)",
+                    app_id, app["name"], app["repo"], host, json.dumps(emails), hours, cf["zone"], cf["account"]["id"], cf["team"], time.time())
     _steps[id_] = "Starting…"
     threading.Thread(target=_open, args=(id_,), daemon=True).start()
     return {"id": id_}
@@ -116,7 +127,8 @@ def _open(id_):
             with db.transaction():      # not if it was turned off in the last moment
                 if id_ in _off:
                     raise _TurnedOff
-                db.update("links", id_, state="on", error=None)
+                hours = _get(id_)["hours"]
+                db.update("links", id_, state="on", error=None, until=time.time() + hours * 3600 if hours else None)
         except _TurnedOff:
             _close(id_)
         except Exception as e:
@@ -303,7 +315,7 @@ def _close(id_, error=None):
                         _remove(key, f"/accounts/{row['account']}/access/apps/{aid}")
                     db.update("links", id_, access_id=None)
         except Exception as e:
-            db.update("links", id_, error=f"{error + ' ' if error else ''}Nook couldn't remove everything at Cloudflare yet: {e}")
+            db.update("links", id_, error=f"{error + ' ' if error else ''}{LEFT}: {e}")
             return False
         if not error:
             db.ex("DELETE FROM links WHERE id=?", id_)
@@ -320,15 +332,42 @@ def turn_off(id_):
     return {"left": not _tidy(id_)}
 
 
-def _tidy(id_):
+def _tidy(id_, error=None):
     try:
-        return _close(id_)
+        return _close(id_, error)
     finally:
         _off.discard(id_)
 
 
-def _tidy_later(id_):
-    threading.Thread(target=_tidy, args=(id_,), daemon=True).start()
+def _tidy_later(id_, error=None):
+    threading.Thread(target=_tidy, args=(id_, error), daemon=True).start()
+
+
+def expire(id_):
+    """Turn it off because its time is over. False if it was given more time just now, or is off already."""
+    with db.transaction():
+        row = db.one("SELECT state,until FROM links WHERE id=?", id_)
+        if not row or row["state"] != "on" or not row["until"] or row["until"] > time.time():
+            return False
+        _off.add(id_)
+        db.update("links", id_, state="off", error=None)
+    tunnel.sync()
+    _tidy_later(id_)
+    return True
+
+
+def shut(id_, why):
+    """Turn it off because something is wrong with it. False if it is off already."""
+    if (db.one("SELECT state FROM links WHERE id=?", id_) or {}).get("state") != "on":
+        return False
+    _cut(id_)
+    _tidy_later(id_, why)
+    return True
+
+
+def finish(id_):
+    """Try again to remove what is left of a link that is off. Why it was turned off stays on the page."""
+    return _close(id_, (_get(id_)["error"] or "").split(LEFT)[0].strip() or None)
 
 
 def forget(id_):
@@ -345,7 +384,17 @@ def app_leaves(app_id):
         _tidy_later(row["id"])
 
 
-# ---------- who can open it ----------
+# ---------- how long, and who can open it ----------
+
+def keep_on(id_, hours):
+    """From now on for so many hours, or until it is turned off."""
+    hours = tidy_hours(hours)
+    with db.transaction():
+        if _get(id_)["state"] != "on":
+            raise LinkError("This link isn't on.")
+        db.update("links", id_, hours=hours, until=time.time() + hours * 3600 if hours else None)
+    tunnel.sync()
+
 
 def let_in(id_, emails):
     emails = tidy_emails(emails)
@@ -372,10 +421,11 @@ def let_in(id_, emails):
 # ---------- the rest of Nook ----------
 
 def info():
-    rows = db.q("SELECT l.*, a.status running, a.desired FROM links l LEFT JOIN apps a ON a.id=l.app_id ORDER BY l.host")
+    rows = db.q("SELECT l.*, a.desired, w.state look FROM links l LEFT JOIN apps a ON a.id=l.app_id LEFT JOIN watch w ON w.key='app:'||l.app_id ORDER BY l.host")
     return {"tunnel": tunnel.info(), "links": [{
         "id": r["id"], "app_id": r["app_id"], "app": r["app"], "repo": r["repo"], "host": r["host"], "emails": json.loads(r["emails"]), "state": r["state"], "error": r["error"],
-        "step": _steps.get(r["id"]), "left": r["state"] == "off" and _left(r) and r["id"] not in _steps, "stopped": r["desired"] != "running", "created": r["created"]} for r in rows]}
+        "step": _steps.get(r["id"]), "left": r["state"] == "off" and _left(r) and r["id"] not in _steps, "stopped": r["desired"] != "running", "down": r["look"] == "down",
+        "hours": r["hours"], "until": r["until"], "created": r["created"], **linkwatch.about(r["id"])} for r in rows]}
 
 
 def leave():
@@ -398,6 +448,7 @@ def start():
     for id_ in halfway:
         db.update("links", id_, state="off")
     tunnel.start()
+    linkwatch.start()
 
     def tidy():
         for id_ in halfway:

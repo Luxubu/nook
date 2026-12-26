@@ -41,10 +41,10 @@ def program():
 # ---------- what can be reached ----------
 
 def shared():
-    """[(address, port, team, the email check's own mark)]. Only running apps, and never Nook itself: it has no password."""
+    """[(address, port, team, the email check's own mark)]. Only running apps whose time isn't over, and never Nook itself: it has no password."""
     return [(r["host"], r["port"], r["team"], r["aud"]) for r in db.q(
         "SELECT l.host,l.team,l.aud,a.port FROM links l JOIN apps a ON a.id=l.app_id WHERE l.state IN ('starting','on') AND l.aud IS NOT NULL "
-        "AND l.team IS NOT NULL AND a.desired='running' AND a.release_id IS NOT NULL AND a.port<>? ORDER BY l.host", config.PORT)]
+        "AND l.team IS NOT NULL AND a.desired='running' AND a.release_id IS NOT NULL AND a.port<>? AND (l.until IS NULL OR l.until>?) ORDER BY l.host", config.PORT, time.time())]
 
 
 def _wanted():

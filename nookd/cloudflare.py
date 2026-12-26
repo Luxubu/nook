@@ -6,6 +6,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from urllib.parse import urlencode
 
 from . import config, db, keychain, monitor
@@ -196,6 +197,18 @@ def disconnect():
     with _lock:
         keychain.delete(KEY)
         db.ex("DELETE FROM settings WHERE name='cloudflare'")
+
+
+def ending():
+    """What is wrong with the key, or about to be, as far as is known here. Or None."""
+    now = monitor.setting("cloudflare", None) or {}
+    if now.get("problem"):
+        return "The connection to Cloudflare needs your attention"
+    try:
+        left = datetime.fromisoformat(now["expires"].replace("Z", "+00:00")).timestamp() - time.time()
+    except (KeyError, AttributeError, ValueError):       # it has no end
+        return None
+    return None if left > 14 * 86400 else "Nook's key to Cloudflare stops working soon" if left > 0 else "Nook's key to Cloudflare has expired"
 
 
 def info():

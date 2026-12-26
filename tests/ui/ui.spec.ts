@@ -19,8 +19,8 @@ const JOB = (run: string) => `name: Check\non:\n  push:\n  workflow_dispatch:\nj
 const FLOW = '.nook/workflows/check.yml'
 // public links in each state they can be in
 const LINKS = (() => {
-  const l = (id: number, more: object) => ({ id, app_id: 900 + id, app: 'web', repo: `project-${id}`, host: `a-project-with-quite-a-long-name-${id}.example.com`, emails: ['me@example.com'], state: 'on', error: null, step: null, left: false, stopped: false, created: 1, ...more })
-  return { tunnel: { program: true, connected: true, error: null }, links: [l(1, { emails: ['a@example.com', 'b@example.com'] }), l(2, { stopped: true }), l(3, { state: 'starting', step: 'Making the email check…' }), l(4, { state: 'off', left: true, error: "Nook couldn't remove everything at Cloudflare yet: Cloudflare can't be reached." }), l(5, { state: 'off', error: 'a-project-with-quite-a-long-name-5.example.com is already in use at Cloudflare. Choose another name.' })] }
+  const l = (id: number, more: object) => ({ id, app_id: 900 + id, app: 'web', repo: `project-${id}`, host: `a-project-with-quite-a-long-name-${id}.example.com`, emails: ['me@example.com'], state: 'on', error: null, step: null, left: false, stopped: false, down: false, hours: 24, until: Date.now() / 1000 + 80_000, trouble: null, since: null, last: null, created: 1, ...more })
+  return { tunnel: { program: true, connected: true, error: null }, links: [l(1, { emails: ['a@example.com', 'b@example.com'], last: { from: 1.78e9, to: 1.78e9 + 540, why: 'This Mac was asleep.' } }), l(6, { until: null, hours: null, trouble: "Its email check was changed at Cloudflare, so Nook can't tell who can open it. Turn the link off and share the app again.", since: 1 }), l(7, { down: true }), l(2, { stopped: true }), l(3, { state: 'starting', step: 'Making the email check…' }), l(4, { state: 'off', left: true, error: "Nook couldn't remove everything at Cloudflare yet: Cloudflare can't be reached." }), l(5, { state: 'off', error: 'a-project-with-quite-a-long-name-5.example.com is already in use at Cloudflare. Choose another name.' })] }
 })()
 const opened = (dir: string) => () => { try { return readFileSync(`${dir}/opened`, 'utf8') } catch { return '' } } // what Nook asked macOS to open; there is no file before the first time
 
@@ -743,7 +743,7 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--metrics") + 1].split(":"
     await page.reload(); await share.click()
     // The form
     await expect(dialog.getByLabel('Name')).toHaveValue(name); await expect(dialog).toContainText(`${name}.example.com`)
-    await dialog.getByLabel('Name').fill('recipes'); await dialog.getByLabel('Who can open it').fill('me@example.com\nnot an address')
+    await expect(dialog.getByLabel('Turn it off after')).toHaveValue('24'); await dialog.getByLabel('Name').fill('recipes'); await dialog.getByLabel('Who can open it').fill('me@example.com\nnot an address')
     await dialog.getByRole('button', { name: 'Turn on link' }).click()
     await expect(dialog.getByRole('alert')).toContainText("isn't an email address")
     await dialog.getByLabel('Who can open it').fill('me@example.com, Friend@example.com'); await shot(page, 'share')
@@ -754,6 +754,12 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--metrics") + 1].split(":"
     await expect(main.getByRole('link', { name: 'recipes.example.com' })).toHaveAttribute('href', 'https://recipes.example.com')
     expect([...here.apps.values()][0].policies[0].include).toEqual([{ email: { email: 'me@example.com' } }, { email: { email: 'friend@example.com' } }])
     await shot(page, 'share-on')
+    // How long it stays on
+    await expect(main).toContainText('turns off in 24 hours')
+    await main.getByRole('button', { name: 'Change time' }).click(); await dialog.getByLabel('Turn it off after').selectOption('1 week'); await shot(page, 'share-time'); await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(main).toContainText('turns off in 7 days')
+    await main.getByRole('button', { name: 'Change time' }).click(); await dialog.getByLabel('Turn it off after').selectOption('Only when I turn it off'); await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(main).toContainText('stays on until you turn it off')
     // Who can open it, from the other page
     await page.goto('/apps/links'); await expect(main.getByRole('heading', { name: 'Shared apps' })).toBeVisible(); await expect(main).toContainText('2 people can open it')
     await main.getByRole('button', { name: 'Who can open it' }).click(); await dialog.getByLabel('Who can open it').fill('me@example.com'); await dialog.getByRole('button', { name: 'Save' }).click()
@@ -768,6 +774,15 @@ HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--metrics") + 1].split(":"
     await expect(main).toContainText('Nothing is shared'); expect([here.dns.size, here.apps.size]).toEqual([0, 0])
     await nook.api('DELETE', '/cloudflare')
   } finally { cloudflare.closeAllConnections(); cloudflare.close(); rmSync(`${nook.dir}/cloudflared`, { force: true }) }
+})
+
+test('what the page says about links that need a look', async ({ page }) => {
+  await page.route('**/api/links', (r) => r.fulfill({ json: LINKS })); await page.goto('/apps/links')
+  const main = page.getByRole('main')
+  await expect(main.getByRole('alert').filter({ hasText: 'email check was changed' })).toBeVisible(); await expect(main.getByText('Needs a look')).toBeVisible()
+  await expect(main).toContainText('turns off in 22 hours'); await expect(main).toContainText(/It couldn't be opened from .+ to .+ This Mac was asleep\./)
+  await expect(main).toContainText("The app itself isn't answering")
+  await page.setViewportSize({ width: 1280, height: 1500 }); await shot(page, 'links-states')
 })
 
 test('search by keyboard, and the theme @every', async ({ page, nook }) => {

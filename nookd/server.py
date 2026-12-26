@@ -749,12 +749,15 @@ def all_links():
 def share_app(data):
     if type(data.get("app")) is not int:
         raise ApiError("That request isn't valid.")
-    return links.share(data["app"], text_field(data, "name", "a name for the address", 63), data.get("emails"))
+    return links.share(data["app"], text_field(data, "name", "a name for the address", 63), data.get("emails"), data.get("hours", 24))
 
 
 @api("/links/{id:int}", "PATCH")
 def change_link(id, data):
-    links.let_in(id, data.get("emails"))
+    if "hours" in data:
+        links.keep_on(id, data["hours"])
+    if "emails" in data or "hours" not in data:
+        links.let_in(id, data.get("emails"))
 
 
 @api("/links/{id:int}", "DELETE")

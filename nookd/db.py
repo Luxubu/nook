@@ -60,7 +60,9 @@ CREATE INDEX IF NOT EXISTS releases_app ON releases(app_id, id DESC);
 
 COLUMNS = (("repos", "allow_buttons INTEGER NOT NULL DEFAULT 0"),
            ("watch", "off INTEGER NOT NULL DEFAULT 0"),    # 1: stopped with Nook's own button
-           ("watch", "parts TEXT"))                        # the containers that were on when it last ran
+           ("watch", "parts TEXT"),                        # the containers that were on when it last ran
+           ("links", "hours INTEGER"),                     # how long it was asked to stay on. NULL: until it is turned off
+           ("links", "until REAL"))                        # when that is over
 
 
 def init():

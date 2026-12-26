@@ -75,6 +75,8 @@ export interface Cloudflare {
 export interface PublicLink {
   id: number; app_id: number; app: string; repo: string; host: string; emails: string[]; state: 'starting' | 'on' | 'off'; error: string | null
   step: string | null; left: boolean; stopped: boolean; created: number // step: what Nook is doing with it now; left: off, but something of it is still at Cloudflare
+  hours: number | null; until: number | null; down: boolean // until: when it turns itself off; down: the app itself doesn't answer
+  trouble: string | null; since: number | null; last: { from: number; to: number; why: string } | null // last: when it last couldn't be opened
 }
 export interface PublicLinks { tunnel: { program: boolean; connected: boolean; error: string | null }; links: PublicLink[] }
 export interface Domain { id: string; name: string; account: string }

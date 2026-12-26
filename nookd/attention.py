@@ -2,7 +2,7 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import db, folders, fullbackup, gitops, monitor, runner
+from . import db, folders, fullbackup, gitops, linkwatch, monitor, runner
 
 
 def pipelines(repo):
@@ -86,7 +86,7 @@ def items():
     names = {r["name"].lower(): r["name"] for r in repos}
     with ThreadPoolExecutor(8) as pool:
         work = pool.map(lambda f: _folder(names[f["repo"]], f), [f for f in folders.find() if f["repo"] in names])
-        return [*_apps(), *(x for r in repos for x in _repo(r)), *_backup(), *(x for x in work if x)]
+        return [*_apps(), *linkwatch.attention(), *(x for r in repos for x in _repo(r)), *_backup(), *(x for x in work if x)]
 
 
 def info():

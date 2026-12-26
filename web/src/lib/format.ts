@@ -15,6 +15,11 @@ export function ago(t: number) {
   }
   return new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
+/** For a moment that is still to come. */
+export function within(t: number) {
+  const s = Math.max(60, t - Date.now() / 1000)
+  return s < 5400 ? `in ${plural(Math.round(s / 60), 'minute')}` : s < 172_800 ? `in ${plural(Math.round(s / 3600), 'hour')}` : `in ${plural(Math.round(s / 86_400), 'day')}`
+}
 export function took(a: number | null, b: number | null) {
   if (!a) return ''
   const s = Math.max(0, Math.round((b || Date.now() / 1000) - a))
