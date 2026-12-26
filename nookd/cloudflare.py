@@ -1,4 +1,4 @@
-"""The connection to your Cloudflare account. It only looks: nothing here changes anything at Cloudflare."""
+"""The connection to your Cloudflare account. Connecting only looks. What changes something there is in links.py."""
 import json
 import re
 import threading
@@ -33,14 +33,15 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_web = urllib.request.build_opener(_Stay)
+stay = urllib.request.build_opener(_Stay)
 
 
-def ask(key, path, **query):
+def ask(key, path, method="GET", body=None, **query):
     """One question to Cloudflare: the whole answer."""
     url = config.CLOUDFLARE + path + ("?" + urlencode(query) if query else "")
     try:
-        with _web.open(urllib.request.Request(url, headers={"Authorization": f"Bearer {key}", "User-Agent": "Nook"}), timeout=15) as r:
+        sent = None if body is None else json.dumps(body).encode()
+        with stay.open(urllib.request.Request(url, sent, {"Authorization": f"Bearer {key}", "User-Agent": "Nook", "Content-Type": "application/json"}, method=method), timeout=15 if method == "GET" else 30) as r:
             status, body = r.status, r.read()
     except urllib.error.HTTPError as e:
         with e:
@@ -50,15 +51,26 @@ def ask(key, path, **query):
     if status == 429:
         raise CloudflareError("Cloudflare got too many questions from this account. Wait five minutes and try again.")
     try:
-        out = json.loads(body)
-        ok = out["success"]
-    except (ValueError, KeyError, TypeError):
+        out = json.loads(body) if body or status >= 300 else {"result": None}
+        ok = out.get("success", status < 300)      # some answers leave it out
+    except (ValueError, AttributeError):
         ok = out = None
     if status >= 500 or ok is None:
         raise CloudflareError("Cloudflare is having trouble answering. Try again in a few minutes.")
     if not ok:
         raise Refused(status, "; ".join(str(e.get("message", "")) for e in out.get("errors") or [])[:300])
     return out
+
+
+def change(key, method, path, body=None):
+    """Make, change or delete something at Cloudflare: what it is now."""
+    try:
+        return ask(key, path, method, body)["result"]
+    except Refused as e:
+        if e.status in (401, 403):
+            need = next(p for part, p in PERMISSIONS if part in path)
+            raise Refused(e.status, e.said, f"Cloudflare didn't let Nook change this. Check that the key has “{need}”. (It said: {e.said or e.status})")
+        raise
 
 
 def _about(key, account=None):
@@ -92,6 +104,9 @@ NEEDS = (("tunnels", "Tunnels", "Account: Cloudflare Tunnel: Edit"),
          ("access", "Email checks", "Account: Access: Apps and Policies: Edit"),
          ("team", "Sign-in settings", "Account: Access: Organizations, Identity Providers, and Groups: Edit"),
          ("dns", "Web addresses", "Zone: DNS: Edit"))
+
+
+PERMISSIONS = (("/cfd_tunnel", NEEDS[0][2]), ("/access/apps", NEEDS[1][2]), ("/access/", NEEDS[2][2]), ("/dns_records", NEEDS[3][2]))
 
 
 def look(key, zone):
@@ -149,6 +164,8 @@ def connect(key, zone=None):
         picked = next((z for z in seen if not zone or z["id"] == zone), None)
         if not picked:
             raise CloudflareError("This key can't see that domain any more. Try again.")
+        if db.one("SELECT id FROM links WHERE (zone<>? OR account<>?) AND (state<>'off' OR dns_id IS NOT NULL OR access_id IS NOT NULL)", picked["id"], picked["account"]["id"]):
+            raise CloudflareError("Turn off your public links first. They belong to another domain.")
         found = _result(key, picked)
         if found["problem"]:
             raise CloudflareError(found["problem"])

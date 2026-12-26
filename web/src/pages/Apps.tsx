@@ -7,6 +7,7 @@ import { api, type AppFull, get, type Program, q, qs, type Watched, type WatchSt
 import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
 import { useTitle } from '../components/Layout'
+import { AppLinkCard, ShareButton } from '../components/Share'
 import { FolderLine } from '../components/Folder'
 import { AppBadge, AppLink, Mark, showLog, WATCH } from '../components/status'
 import { Act, ask, Badge, Button, button, Card, Dot, Empty, Field, FormSheet, H2, Head, Loading, Mono, Notice, open, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
@@ -29,12 +30,14 @@ export function AppCard({ a, flat }: { a: AppFull; flat?: boolean }) {
       <div className="flex flex-wrap gap-2">
         {a.release_id && (a.desired === 'stopped' || !['running', 'deploying'].includes(a.status)) && <Act look="primary" icon={Play} act={() => act('start', 'Starting…')}>Start</Act>}
         {a.status === 'running' && <><Act icon={RotateCcw} act={() => act('start', 'Starting…')}>Restart</Act><Act icon={Square} act={() => act('stop', 'App stopped')}>Stop</Act></>}
+        <ShareButton a={a} />
         <Act icon={ScrollText} act={async () => { showLog(a.name, (await get<{ text: string }>(`/apps/${a.id}/log`)).text) }}>Logs</Act>
         <Act look="ghost" icon={Trash2} act={async () => {
           if (!(await ask({ title: `Remove ${a.name}?`, text: a.type === 'docker' ? "The app stops and all its versions are removed. Data in its Docker volumes is kept. Your code isn't touched." : "The app stops and all its versions are removed. Your code isn't touched.", yes: 'Remove app', danger: true }))) return
-          await api('DELETE', `/apps/${a.id}`); toast('App removed'); await refresh(client)
+          await api('DELETE', `/apps/${a.id}`); client.invalidateQueries({ queryKey: ['links'] }); toast('App removed'); await refresh(client)
         }}>Remove</Act>
       </div>
+      <AppLinkCard app={a.id} />
       {old.length > 0 && <div className="space-y-2"><h3 className="text-[13px] font-medium text-ink-muted">Versions</h3>
         <ul className="overflow-hidden rounded-lg border bg-surface">{old.map((v) => (
           <Row key={v.id} className="px-3 py-2"><Mark s={v.status === 'ready' ? 'success' : v.status === 'failed' ? 'failed' : 'running'} /><div className="min-w-0 flex-1"><Link className="quiet block truncate font-medium" to={`/run/${v.run_id}`}>{v.message}</Link><Sub><span>#{v.number}</span><When t={v.created} />{v.error && <span>{v.error}</span>}</Sub></div>

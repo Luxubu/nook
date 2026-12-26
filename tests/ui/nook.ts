@@ -14,13 +14,13 @@ export class Nook {
   get url() { return `http://localhost:${this.port}` }
   async start() {
     const out = join(this.dir, 'log')
-    this.p = spawn('bash', ['-c', `cd "$NOOK_SOURCE" && exec python3 -m nookd >> ${out} 2>&1`], { env: { ...process.env, PYTHONPATH: join(SOURCE, 'tests/ui/.deps'), NOOK_DATA: join(this.dir, 'data'), NOOK_PORT: String(this.port), NOOK_NOTIFY: 'off', NOOK_CHECK: '1', NOOK_OPEN: join(this.dir, 'opened'), NOOK_PROGRAMS: join(this.dir, 'programs'), NOOK_KEYCHAIN: join(this.dir, 'keychain'), NOOK_CLOUDFLARE: `http://127.0.0.1:${this.port + 9}` } })
+    this.p = spawn('bash', ['-c', `cd "$NOOK_SOURCE" && exec python3 -m nookd >> ${out} 2>&1`], { env: { ...process.env, PYTHONPATH: join(SOURCE, 'tests/ui/.deps'), NOOK_DATA: join(this.dir, 'data'), NOOK_PORT: String(this.port), NOOK_NOTIFY: 'off', NOOK_CHECK: '1', NOOK_OPEN: join(this.dir, 'opened'), NOOK_PROGRAMS: join(this.dir, 'programs'), NOOK_KEYCHAIN: join(this.dir, 'keychain'), NOOK_CLOUDFLARE: `http://127.0.0.1:${this.port + 9}`, NOOK_OUTSIDE: `http://127.0.0.1:${this.port + 9}/outside`, NOOK_CLOUDFLARED: join(this.dir, 'cloudflared') } })
     for (let i = 0; i < 100; i++) { try { if ((await fetch(this.url + '/api/status')).ok) return } catch {} await new Promise((r) => setTimeout(r, 100)) }
     throw new Error(readFileSync(out, 'utf8'))
   }
   async stop() { const p = this.p!; const gone = new Promise((r) => p.once('exit', r)); p.kill('SIGTERM'); await gone }
   async api(method: string, path: string, data?: unknown) {
-    const r = await fetch(this.url + '/api' + path, { method, headers: { 'X-Nook': '1' }, body: data ? JSON.stringify(data) : undefined })
+    const r = await fetch(this.url + '/api' + path, { method, headers: { 'X-Nook': '1', Connection: 'close' /* a kept one may just be timing out */ }, body: data ? JSON.stringify(data) : undefined })
     const out = await r.json()
     if (!r.ok) throw new Error(`${method} ${path}: ${out.error}`)
     return out

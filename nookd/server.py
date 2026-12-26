@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import attention, backup, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, monitor, programs, render, results, runner, templates, workflow
+from . import attention, backup, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, links, monitor, programs, render, results, runner, templates, tunnel, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -68,7 +68,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare|links)", scope["path"])):
             if await run_in_threadpool(from_docker, scope["client"][1]):
                 problem = "Containers can't do that in Nook."
         if problem:
@@ -107,7 +107,7 @@ def api(path, *methods):
                 out = await run_in_threadpool(lambda: fn(**{k: v for k, v in args.items() if k in fn.__code__.co_varnames[:fn.__code__.co_argcount]}))
             except ApiError as e:
                 return JSONResponse({"error": str(e)}, e.status)
-            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError, cloudflare.CloudflareError, keychain.KeychainError) as e:
+            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError, cloudflare.CloudflareError, keychain.KeychainError, links.LinkError, tunnel.TunnelError) as e:
                 return JSONResponse({"error": str(e)}, 400)
             except Exception as e:  # a fault in Nook: say what it was, and keep the rest in the log
                 traceback.print_exc()
@@ -289,6 +289,7 @@ def delete_repo(name):
             raise ApiError("A pipeline is still stopping. Try again in a moment.", 409)
         time.sleep(0.1)
     for a in db.q("SELECT id FROM apps WHERE repo_id=?", repo["id"]):
+        links.app_leaves(a["id"])
         deploy.delete_app(a["id"])
     gitops.to_trash(repo["name"])
     db.ex("DELETE FROM repos WHERE id=?", repo["id"])
@@ -729,7 +730,37 @@ def check_cloudflare():
 
 @api("/cloudflare", "DELETE")
 def disconnect_cloudflare():
+    links.leave()
     cloudflare.disconnect()
+
+
+# ---------- public links ----------
+
+@api("/links")
+def all_links():
+    return links.info()
+
+
+@api("/links", "POST")
+def share_app(data):
+    if type(data.get("app")) is not int:
+        raise ApiError("That request isn't valid.")
+    return links.share(data["app"], text_field(data, "name", "a name for the address", 63), data.get("emails"))
+
+
+@api("/links/{id:int}", "PATCH")
+def change_link(id, data):
+    links.let_in(id, data.get("emails"))
+
+
+@api("/links/{id:int}", "DELETE")
+def turn_off_link(id):
+    return links.turn_off(id)
+
+
+@api("/links/{id:int}/forget", "POST")
+def forget_link(id):
+    links.forget(id)
 
 
 # ---------- apps ----------
@@ -773,6 +804,7 @@ def app_logs(id):
 @api("/apps/{id:int}", "DELETE")
 def remove_app(id):
     get_row("apps", id, "app")
+    links.app_leaves(id)
     deploy.delete_app(id)
 
 
@@ -945,11 +977,13 @@ async def lifespan(_app):
     await run_in_threadpool(backup.start)
     monitor.start()
     await run_in_threadpool(fullbackup.start)
+    await run_in_threadpool(links.start)
     for r in db.q("SELECT name FROM repos WHERE status='ready'"):
         code.warm(r["name"])
     threading.Thread(target=deploy.start, daemon=True).start()
     print(f"Nook is ready: http://localhost:{config.PORT}", file=sys.stderr)
     yield
+    await run_in_threadpool(tunnel.shutdown)
     backup.shutdown()
     fullbackup.shutdown()
     monitor.shutdown()

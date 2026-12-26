@@ -72,6 +72,11 @@ export interface Cloudflare {
   connected: boolean; key?: boolean; domain?: string; account?: string; team?: string | null; problem?: string | null; expires?: string | null; checked?: number
   checks?: { id: string; name: string; ok: boolean; off: boolean; needs: string }[]
 }
+export interface PublicLink {
+  id: number; app_id: number; app: string; repo: string; host: string; emails: string[]; state: 'starting' | 'on' | 'off'; error: string | null
+  step: string | null; left: boolean; stopped: boolean; created: number // step: what Nook is doing with it now; left: off, but something of it is still at Cloudflare
+}
+export interface PublicLinks { tunnel: { program: boolean; connected: boolean; error: string | null }; links: PublicLink[] }
 export interface Domain { id: string; name: string; account: string }
 export interface BackupContents {
   token: string; file: string; made: number; mac: string; problems: string[]; empty: boolean
@@ -119,6 +124,7 @@ export const q = {
   overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => get<Overview>('/overview') }),
   attention: () => queryOptions({ queryKey: ['attention'], queryFn: () => get<{ items: Need[]; ready: boolean }>('/attention') }),
   cloudflare: () => queryOptions({ queryKey: ['cloudflare'], queryFn: () => get<Cloudflare>('/cloudflare') }),
+  links: () => queryOptions({ queryKey: ['links'], queryFn: () => get<PublicLinks>('/links') }),
   status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number; backup: string | null }>('/status') }),
   repo: (repo: string) => queryOptions({ queryKey: ['repo', repo], queryFn: () => get<Repo>(base(repo)) }),
   tree: (repo: string, sha: string, path: string) => {

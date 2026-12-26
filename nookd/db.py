@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS backups(
   status TEXT NOT NULL DEFAULT 'waiting', error TEXT, sha TEXT, branch TEXT, tried REAL, saved REAL);
 CREATE TABLE IF NOT EXISTS full_backups(
   id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, file TEXT, size INTEGER, status TEXT NOT NULL, error TEXT, detail TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS links(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, app_id INTEGER UNIQUE NOT NULL, app TEXT NOT NULL, repo TEXT NOT NULL, host TEXT UNIQUE NOT NULL, emails TEXT NOT NULL,
+  state TEXT NOT NULL, error TEXT, zone TEXT NOT NULL, account TEXT NOT NULL, team TEXT NOT NULL, access_id TEXT, aud TEXT, dns_id TEXT, created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS releases_app ON releases(app_id, id DESC);
 """
 

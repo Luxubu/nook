@@ -1,10 +1,12 @@
-// Public links: for now, only the connection to Cloudflare that they need.
+// Public links: which apps are shared, and the connection to Cloudflare that this needs.
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, CircleX, Globe, RefreshCw, TriangleAlert, Unplug } from 'lucide-react'
 import { api, type Cloudflare, type Domain, q, says } from '../lib/api'
 import { useTitle } from '../components/Layout'
-import { Act, ask, Button, button, Card, Choice, Field, Head, Loading, Mono, Notice, Page, Problem, Row, Sub, toast, When } from '../components/ui'
+import { LinkCard, useLinks } from '../components/Share'
+import { Act, ask, Button, button, Card, Choice, Field, H2, Head, Loading, Mono, Notice, Page, Problem, Row, Sub, toast, When } from '../components/ui'
 
 // Opens Cloudflare's own page with the permissions filled in. It leaves out any name it doesn't know, so they are listed here too.
 const RIGHTS = [
@@ -16,13 +18,16 @@ const MAKE = `${TOKENS}?permissionGroupKeys=${encodeURIComponent(JSON.stringify(
 
 export default function LinksPage() {
   useTitle('Public links')
-  const client = useQueryClient(), { data: c, error } = useQuery(q.cloudflare())
+  const client = useQueryClient(), { data: c, error } = useQuery(q.cloudflare()), { data: links } = useLinks()
   const set = (now: Cloudflare) => client.setQueryData(q.cloudflare().queryKey, now)
   if (!c) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
   return (
     <Page className="max-w-4xl">
       <Head title="Public links" />
-      <Notice tone="run">Nook can connect to Cloudflare, but can't share an app yet. That comes in a later version. Connecting puts nothing online.</Notice>
+      <p className="max-w-2xl text-ink-muted">Give an app on this Mac an address on the internet that only the people you choose can open. Cloudflare checks their email before they get in.</p>
+      {links && links.links.length > 0 ? <div className="space-y-3"><H2>Shared apps</H2>{links.links.map((l) => <LinkCard key={l.id} l={l} tunnel={links.tunnel} named />)}</div>
+        : c.connected && c.key && !c.problem && <Card className="px-5 py-4 text-ink-secondary">Nothing is shared. Open an app on the <Link className="link font-medium" to="/apps">Apps page</Link> and click <b className="font-medium">Share</b>.</Card>}
+      <H2>Your Cloudflare account</H2>
       {c.connected && <Connected c={c} set={set} />}
       {(!c.connected || !c.key || !!c.problem) && <Connect again={c.connected} set={set} />}
     </Page>
@@ -48,7 +53,7 @@ function Connect({ again, set }: { again: boolean; set: (c: Cloudflare) => void 
     <Card className="p-5 sm:p-6">
       <form className="space-y-5" onSubmit={save}>
         <div className="space-y-1"><h2 className="text-base font-semibold">{again ? 'Give Nook a new key' : 'Connect Cloudflare'}</h2>
-          <p className="text-ink-muted">You need a domain on Cloudflare, and Zero Trust set up in that account. Zero Trust has a free plan.</p></div>
+          <p className="text-ink-muted">Connecting puts nothing online. You need a domain on Cloudflare, and Zero Trust set up in that account. Zero Trust has a free plan.</p></div>
         <div className="space-y-2">
           <h3 className="text-[13px] font-medium">1. Make a key for Nook</h3>
           <p className="text-ink-secondary">Cloudflare calls it an API token. Its page opens with the permissions filled in: check them, choose only the account and the domain you want to use, and create the token.</p>
@@ -94,7 +99,7 @@ function Connected({ c, set }: { c: Cloudflare; set: (c: Cloudflare) => void }) 
         {!!c.checks?.length && <><ul className="border-t" aria-label="What the key can see">{c.checks.map((x) => (
           <Row key={x.id} className="py-2.5">{x.ok ? <CircleCheck className="h-4 w-4 flex-shrink-0 text-ok" aria-hidden /> : <CircleX className="h-4 w-4 flex-shrink-0 text-bad" aria-hidden />}<div className="min-w-0 flex-1"><span className="font-medium">{x.name}</span><Sub><span>{x.needs}</span></Sub></div><span className="text-[13px] text-ink-muted">{x.ok ? 'Nook can see these' : x.off ? 'Not set up' : 'Not allowed'}</span></Row>
         ))}</ul>
-        <p className="border-t px-5 py-3 text-[13px] text-ink-muted">Nook only checked that it can see these. Whether the key may also change them will show when you share an app.</p></>}
+        <p className="border-t px-5 py-3 text-[13px] text-ink-muted">Nook only checked that it can see these. If the key may not change them, Nook tells you when you share an app.</p></>}
       </>}
     </Card>
   )

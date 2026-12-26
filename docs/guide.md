@@ -135,13 +135,40 @@ apps:
 
 ## Public links
 
-**This isn't finished.** Nook can connect to your Cloudflare account, but it can't share an app yet. Connecting puts nothing online.
+A public link gives an app that Nook deployed an address on the internet, such as `recipes.example.com`. Only the people you list can open it: Cloudflare sends each of them a code by email first.
 
-On the Apps page, open **Public links**. You need a domain on Cloudflare, and Zero Trust set up in that account. **Make a key at Cloudflare** opens Cloudflare's page for API tokens with the permissions filled in. Choose only the account and the domain you want to use.
+### Connect once
+
+Connecting puts nothing online. On the Apps page, open **Public links**. You need a domain on Cloudflare, and Zero Trust set up in that account. **Make a key at Cloudflare** opens Cloudflare's page for API tokens with the permissions filled in. Choose only the account and the domain you want to use.
 
 Nook asks Cloudflare what the key can see, and only keeps a key that has everything it needs. It can't tell beforehand whether the key may also change those things.
 
-**Disconnect** removes the key from this Mac. Delete it at Cloudflare too if you don't need it any more. After restoring a backup on another Mac, connect again: the key isn't in the backup.
+Install `cloudflared` too, Cloudflare's own program that carries visitors to your Mac:
+
+```bash
+brew install cloudflared
+```
+
+### Share an app
+
+On the app, click **Share**, choose a name and list the email addresses. It takes a minute or two. Nook then opens the address itself, as a stranger would. If Cloudflare's sign-in page doesn't come up, Nook turns the link off and says why.
+
+- **People on the list can do everything in the app that you can**, unless it has its own sign-in.
+- **Send them the address yourself.** Nook and Cloudflare don't write to them until they open it.
+- **Who can open it** changes the list. If you remove someone, everybody has to sign in again.
+- **The link stays on until you turn it off.** It works while your Mac is awake, Nook is running and the app is started.
+- **Turn off** works at once, even without internet. If Nook can't remove the address and the email check at Cloudflare just then, it says so and you can try again.
+- **There is no "anyone" option**, and Nook itself can't be shared.
+
+Webhooks and most phone apps can't get past the email check. Some apps also refuse addresses they don't know. Add the public address to the app's own list of allowed hosts then.
+
+### What Nook makes at Cloudflare
+
+One tunnel named `nook-` and some letters, and for each link a DNS record and an Access application named “Nook: ” and the address. It adds One-time PIN as a way to sign in if you don't have it. It never changes or deletes anything else, and refuses a name that is in use.
+
+### Disconnect
+
+Turn off your links before you disconnect or remove Nook, or their leftovers stay at Cloudflare. **Disconnect** removes the key from this Mac. Delete it at Cloudflare too if you don't need it any more. After restoring a backup on another Mac, connect again: the key isn't in the backup.
 
 ## Your folders on this Mac
 
@@ -203,7 +230,8 @@ Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets
 - Containers can read from Nook but not change it. Treat this as protection against accidents, not against determined hostile code.
 - Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
 - Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).
-- The key to your Cloudflare account is in the Mac's Keychain instead, as “Nook Cloudflare”. That keeps it out of Nook's files and backups, but other programs that run as you may still be able to ask the Keychain for it.
+- The keys to your Cloudflare account and to Nook's tunnel are in the Mac's Keychain instead, as “Nook Cloudflare” and “Nook Cloudflare tunnel”. That keeps them out of Nook's files and backups, but other programs that run as you may still be able to ask the Keychain for them.
+- A public link is checked twice: Cloudflare asks for the email, and `cloudflared` on your Mac turns away anyone without Cloudflare's pass for that app. Which apps can be reached is decided on your Mac, not at Cloudflare.
 
 ## Changing Nook itself
 

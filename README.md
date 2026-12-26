@@ -24,7 +24,7 @@ It's a good fit if you work alone, have a few projects, and use a Mac that is on
 It isn't for you if:
 
 - **you work in a team.** Nook has no logins and can only be opened on the Mac it runs on.
-- **you want your apps on the internet.** They run on `localhost`. To share one, you need something else as well, such as a Cloudflare Tunnel.
+- **you want a public website.** Apps run on `localhost`. With a domain on Cloudflare you can [share one with people you choose](docs/guide.md#public-links), but not with everyone, and only while your Mac is awake.
 - **you use Windows or Linux.** Nook is made for macOS.
 
 ## Install

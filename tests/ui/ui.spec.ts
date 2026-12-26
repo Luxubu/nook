@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { AxeBuilder } from '@axe-core/playwright'
@@ -17,6 +17,11 @@ const FILES = {
 }
 const JOB = (run: string) => `name: Check\non:\n  push:\n  workflow_dispatch:\njobs:\n  test:\n    runs-on: mac\n    steps:\n      - name: Say it\n        run: |\n${run.split('\n').map((l) => '          ' + l).join('\n')}\n`
 const FLOW = '.nook/workflows/check.yml'
+// public links in each state they can be in
+const LINKS = (() => {
+  const l = (id: number, more: object) => ({ id, app_id: 900 + id, app: 'web', repo: `project-${id}`, host: `a-project-with-quite-a-long-name-${id}.example.com`, emails: ['me@example.com'], state: 'on', error: null, step: null, left: false, stopped: false, created: 1, ...more })
+  return { tunnel: { program: true, connected: true, error: null }, links: [l(1, { emails: ['a@example.com', 'b@example.com'] }), l(2, { stopped: true }), l(3, { state: 'starting', step: 'Making the email check…' }), l(4, { state: 'off', left: true, error: "Nook couldn't remove everything at Cloudflare yet: Cloudflare can't be reached." }), l(5, { state: 'off', error: 'a-project-with-quite-a-long-name-5.example.com is already in use at Cloudflare. Choose another name.' })] }
+})()
 const opened = (dir: string) => () => { try { return readFileSync(`${dir}/opened`, 'utf8') } catch { return '' } } // what Nook asked macOS to open; there is no file before the first time
 
 test('first visit, then a new repo that fills itself when code arrives @every', async ({ page, nook }) => {
@@ -655,7 +660,7 @@ test('connecting Cloudflare, and what can go wrong @every', async ({ page, nook 
   try {
     await page.goto('/apps')
     await page.getByRole('link', { name: 'Public links' }).click()
-    await expect(page).toHaveURL(/\/apps\/links$/)
+    await expect(page).toHaveURL(/\/apps\/links$/); await expect(page.getByText('Connecting puts nothing online')).toBeVisible()
     const main = page.getByRole('main'), connect = main.getByRole('button', { name: 'Connect', exact: true }), field = main.getByLabel('Cloudflare key')
     // Cloudflare's page opens with these filled in
     const to = new URL((await main.getByRole('link', { name: 'Make a key at Cloudflare' }).getAttribute('href'))!)
@@ -691,6 +696,79 @@ test('connecting Cloudflare, and what can go wrong @every', async ({ page, nook 
   } finally { cloudflare.closeAllConnections(); cloudflare.close() }
 })
 
+test('sharing an app with people you choose @every', async ({ page, nook }) => {
+  const key = 'cfut_' + 'k'.repeat(40), here = { dns: new Map<string, any>(), apps: new Map<string, any>(), hold: null as Promise<void> | null, away: false }, port = nook.port + 6
+  let n = 0
+  const cloudflare = createServer(async (req, res) => {
+    let text = ''; for await (const x of req) text += x
+    const url = new URL(req.url!, 'http://x'), part = url.pathname.split('/'), body = text ? JSON.parse(text) : null, say = (status: number, out: unknown, head = {}) => { res.writeHead(status, head); res.end(JSON.stringify(out)) }
+    if (part[1] === 'outside') return [...here.apps.values()].some((a) => a.domain === part[2]) ? say(302, {}, { Location: 'https://me.cloudflareaccess.com/cdn-cgi/access/login' }) : say(200, {})
+    if (here.away) return say(503, {})
+    const store = { dns_records: here.dns, apps: here.apps }[part.find((p) => p === 'dns_records' || p === 'apps') ?? ''], id = part.at(-1)!
+    let result: any = []
+    if (url.pathname === '/zones') result = [{ id: 'z', name: 'example.com', account: { id: 'acc', name: 'My account' } }]
+    else if (id === 'organizations') result = { auth_domain: 'me.cloudflareaccess.com' }
+    else if (id === 'verify') result = { status: 'active' }
+    else if (id === 'identity_providers') result = [{ id: 'pin', type: 'onetimepin' }]
+    else if (id === 'revoke_tokens') result = {}
+    else if (part.includes('cfd_tunnel') && req.method === 'POST') { await here.hold; result = { id: 'tunnel-1' } }
+    else if (part.includes('cfd_tunnel')) result = id === 'cfd_tunnel' ? [] : { id }
+    else if (store && req.method === 'POST') { const i = `id${++n}`; store.set(i, { ...body, id: i, aud: 'mark' }); result = store.get(i) }
+    else if (store && req.method === 'PUT') { store.set(id, { ...store.get(id), ...body }); result = store.get(id) }
+    else if (store && req.method === 'DELETE') { result = { id }; store.delete(id) }
+    else if (store) result = store.get(id) ?? [...store.values()]
+    say(200, { success: true, errors: [], result })
+  })
+  await new Promise<void>((r) => cloudflare.listen(nook.port + 9, '127.0.0.1', r))
+  try {
+    const { name } = await nook.repo('recipe', { 'index.html': 'hello', [FLOW]: `on: push\njobs:\n  ship:\n    deploy: {type: static, port: ${port}, folder: .}\n` })
+    const share = page.getByRole('button', { name: 'Share', exact: true }), dialog = page.getByRole('dialog'), main = page.getByRole('main')
+    await page.goto(`/r/${name}/apps`)
+    await expect(page.getByText('Live')).toBeVisible({ timeout: 20000 })
+    // What is missing is asked for first, one thing at a time
+    await share.click(); await expect(dialog).toContainText('Connect your account once')
+    await expect(dialog.getByRole('link', { name: 'Connect Cloudflare' })).toBeVisible(); await dialog.getByRole('button', { name: 'Close' }).click()
+    await nook.api('PUT', '/cloudflare', { key }); await page.reload()
+    await share.click(); await expect(dialog).toContainText('brew install cloudflared'); await dialog.getByRole('button', { name: 'Close' }).click()
+    writeFileSync(`${nook.dir}/cloudflared`, `#!/usr/bin/env python3
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Ready(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"readyConnections":4}')
+    def log_message(self, *_): pass
+HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--metrics") + 1].split(":")[1])), Ready).serve_forever()
+`, { mode: 0o755 })
+    await page.reload(); await share.click()
+    // The form
+    await expect(dialog.getByLabel('Name')).toHaveValue(name); await expect(dialog).toContainText(`${name}.example.com`)
+    await dialog.getByLabel('Name').fill('recipes'); await dialog.getByLabel('Who can open it').fill('me@example.com\nnot an address')
+    await dialog.getByRole('button', { name: 'Turn on link' }).click()
+    await expect(dialog.getByRole('alert')).toContainText("isn't an email address")
+    await dialog.getByLabel('Who can open it').fill('me@example.com, Friend@example.com'); await shot(page, 'share')
+    let go = () => {}; here.hold = new Promise((r) => { go = r })
+    await dialog.getByRole('button', { name: 'Turn on link' }).click()
+    await expect(main.getByText('Turning on')).toBeVisible(); await expect(main.getByRole('status')).toContainText('Connecting this Mac'); await expect(share).toHaveCount(0)
+    go(); await expect(main.getByText('Public link on')).toBeVisible()
+    await expect(main.getByRole('link', { name: 'recipes.example.com' })).toHaveAttribute('href', 'https://recipes.example.com')
+    expect([...here.apps.values()][0].policies[0].include).toEqual([{ email: { email: 'me@example.com' } }, { email: { email: 'friend@example.com' } }])
+    await shot(page, 'share-on')
+    // Who can open it, from the other page
+    await page.goto('/apps/links'); await expect(main.getByRole('heading', { name: 'Shared apps' })).toBeVisible(); await expect(main).toContainText('2 people can open it')
+    await main.getByRole('button', { name: 'Who can open it' }).click(); await dialog.getByLabel('Who can open it').fill('me@example.com'); await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(main).toContainText('me@example.com can open it')
+    expect([...here.apps.values()][0].policies[0].include).toHaveLength(1)
+    await main.getByRole('button', { name: 'Disconnect' }).click(); await dialog.getByRole('button', { name: 'Disconnect' }).click()
+    await expect(page.getByText('Turn off your public links first')).toBeVisible()
+    // Off, while Cloudflare can't be reached
+    here.away = true; await main.getByRole('button', { name: 'Turn off' }).click()
+    await expect(main.getByRole('alert')).toContainText('The link is off.'); await shot(page, 'share-left')
+    here.away = false; await main.getByRole('button', { name: 'Try again' }).click()
+    await expect(main).toContainText('Nothing is shared'); expect([here.dns.size, here.apps.size]).toEqual([0, 0])
+    await nook.api('DELETE', '/cloudflare')
+  } finally { cloudflare.closeAllConnections(); cloudflare.close(); rmSync(`${nook.dir}/cloudflared`, { force: true }) }
+})
+
 test('search by keyboard, and the theme @every', async ({ page, nook }) => {
   const { name } = await nook.repo('findme', FILES)
   await page.goto('/')
@@ -717,6 +795,7 @@ test('on a phone', async ({ page, nook }) => {
   await nook.push(dir, { 'c.txt': 'c' }, 'A commit with a message that is much too long to fit on one line of a phone')
   nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'a/rather/long/way/down/to/a/file.txt': 'x\n'.repeat(3) }, 'A change with quite a long description that has to fit', 'side')
   await page.setViewportSize({ width: 375, height: 760 })
+  await page.route('**/api/links', (r) => r.fulfill({ json: LINKS }))
   for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/apps/links', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible()
     expect(await page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => document.documentElement.scrollWidth > innerWidth && e.getBoundingClientRect().right > innerWidth).slice(0, 5).map((e) => e.outerHTML.slice(0, 200))), `${u} fits`).toEqual([])
@@ -747,6 +826,7 @@ for (const theme of ['light', 'dark']) test(`everyone can use it: contrast, name
   const id = (await nook.api('GET', `/repos/${name}`)).runs[0].id, sha = (await nook.api('GET', `/repos/${name}`)).branches[0].sha
   nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'b.txt': 'b' }, 'On the side', 'side')
   await page.route('**/api/watch', (r) => r.fulfill({ json: WATCH() }))
+  await page.route('**/api/links', (r) => r.fulfill({ json: LINKS }))
   const found: string[] = []
   await page.addInitScript((t) => localStorage.setItem('nook-theme', t), theme)
   for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/apps/links', '/backup', '/new']) {
