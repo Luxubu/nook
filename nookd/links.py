@@ -254,7 +254,9 @@ def _live(host, servers, began):
     """Whether the name can be found. If a browser looks it up too early, its network remembers that it doesn't exist."""
     if config.OUTSIDE:
         return True
-    found = outside.look_up(host, servers)
+    # First a name that exists. If something else answers for the name servers, asking it for the new one
+    # would make it remember a "no". Then there is nobody to ask, and only waiting helps.
+    found = None if outside.look_up(host.split(".", 1)[1], servers) is None else outside.look_up(host, servers)
     return time.time() > began + TEST["settle"] if found is None else bool(found)
 
 

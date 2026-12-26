@@ -685,18 +685,24 @@ class Outside(unittest.TestCase):
         """Else the first browser to look would make its network remember that it doesn't exist."""
         sign_in = (302, f"https://{TEAM}/cdn-cgi/access/login")
         for found, said in (([[], [], ["192.0.2.1"]], None), ([None] * 99, None), ([[]] * 99, "didn't go live")):
-            with self.subTest(str(found[:3])), mock.patch.object(config, "OUTSIDE", None), mock.patch.object(outside, "look_up", side_effect=found) as asked, \
+            new, asked = iter(found), []
+
+            def look_up(name, servers):
+                asked.append(name)
+                return next(new) if name == "h.example.com" or found[0] is None else []
+            with self.subTest(str(found[:3])), mock.patch.object(config, "OUTSIDE", None), mock.patch.object(outside, "look_up", look_up), \
                     mock.patch.object(outside, "visit", return_value=sign_in), mock.patch.dict(links.TEST, {"for": 0.5, "every": 0.02, "settle": 0.2}):
                 began = time.time()
                 if said:
                     with self.assertRaisesRegex(links.LinkError, said):
-                        links._test(0, "h", TEAM, ["ns"])
+                        links._test(0, "h.example.com", TEAM, ["ns"])
                 else:
-                    links._test(0, "h", TEAM, ["ns"])
+                    links._test(0, "h.example.com", TEAM, ["ns"])
                 if found[0] is None:
                     self.assertGreater(time.time() - began, 0.2)       # nobody to ask, so it waits a while
+                    self.assertEqual(set(asked), {"example.com"})      # a router would remember that the new name doesn't exist
                 elif not said:
-                    self.assertEqual(asked.call_count, 3)
+                    self.assertEqual(asked.count("h.example.com"), 3)
 
     def test_its_name_is_never_looked_up(self):
         names = []

@@ -5,7 +5,8 @@ remember "doesn't exist" for up to half an hour, for Nook and for your browser. 
 servers that it can find already, and asks that for the address. All of them know every address.
 
 Whether the name is live too is asked of the domain's own name servers. Some routers and VPNs answer for them, from
-memory. Such an answer isn't marked as the owner's, and Nook ignores it."""
+memory. Such an answer isn't marked as the owner's, and Nook ignores it. They also remember what they were asked, so
+ask about the domain itself first, and about a new address only if the real name servers answer."""
 import http.client
 import secrets
 import socket

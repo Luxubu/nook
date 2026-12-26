@@ -162,6 +162,8 @@ On the app, click **Share**, choose a name and list the email addresses. It take
 - **Turn off** works at once, even without internet. If Nook can't remove the address and the email check at Cloudflare just then, it says so and keeps trying.
 - **There is no "anyone" option**, and Nook itself can't be shared.
 
+If your browser says that the address can't be found, your network still remembers that it didn't exist, because someone looked it up before. That lasts up to half an hour, only on that network.
+
 Webhooks and most phone apps can't get past the email check. Some apps also refuse addresses they don't know. Add the public address to the app's own list of allowed hosts then.
 
 ### If a link stops working
