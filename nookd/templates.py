@@ -1,4 +1,6 @@
 """Starter pipelines and the example project."""
+import json
+
 from . import gitops
 
 _HEAD = """name: {name}
@@ -41,6 +43,30 @@ def _deploy_job(kind, port, needs):
     return out
 
 
+def _package(repo, sha):
+    """(dependencies, scripts) from package.json. Both are empty if Nook can't read it."""
+    try:
+        d = json.loads(gitops.blob(repo, sha, "package.json"))
+    except (ValueError, RecursionError, gitops.GitError):
+        return {}, {}
+
+    def part(key):
+        v = d.get(key) if isinstance(d, dict) else None
+        return v if isinstance(v, dict) else {}
+    return {**part("dependencies"), **part("devDependencies")}, part("scripts")
+
+
+def _build_job(install, scripts, port):
+    """Build a Vite project and publish the result. It's one job, because jobs don't share files."""
+    test = scripts.get("test")
+    has_test = bool(test) and "no test specified" not in str(test)  # what npm init writes
+    cmds = [install, *(["npm test"] if has_test else []), "npm run build" if scripts.get("build") else "npx vite build"]
+    steps = "".join(f"      - run: {c}\n" for c in cmds)
+    return has_test, (f"  deploy:\n    runs-on: docker\n    container: {_TESTS['node'][1]}\n    steps:\n{steps}"
+                      f"    deploy:\n      type: static\n      port: {port}\n"
+                      "      folder: dist   # change this if your build writes to another folder\n")
+
+
 def suggest(repo, sha, branch, port):
     """Starter pipelines for a repo, best match first."""
     names = set(gitops.files(repo, sha, "")) if sha else set()
@@ -68,6 +94,12 @@ def suggest(repo, sha, branch, port):
         item("static", "Publish site", "Serve a folder of web pages on this Mac.", _deploy_job("static", port, False),
              has_site and not has_docker),
     ]
+    if has_site and not has_docker and "package.json" in names:
+        deps, scripts = _package(repo, sha)
+        if "vite" in deps:  # its files only work in a browser once they're built
+            has_test, body = _build_job(_TESTS[lang][2][0], scripts, port)
+            what = "Run your tests, then build your Vite project" if has_test else "Build your Vite project"
+            items[-1] = item("build", "Build and publish", f"{what} and serve the result on this Mac.", body, True)
     items.sort(key=lambda i: not i["match"])
     return items
 
