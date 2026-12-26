@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import attention, backup, code, config, control, db, deploy, folders, fullbackup, gitops, monitor, programs, render, results, runner, templates, workflow
+from . import attention, backup, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, monitor, programs, render, results, runner, templates, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -68,7 +68,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare)", scope["path"])):
             if await run_in_threadpool(from_docker, scope["client"][1]):
                 problem = "Containers can't do that in Nook."
         if problem:
@@ -107,7 +107,7 @@ def api(path, *methods):
                 out = await run_in_threadpool(lambda: fn(**{k: v for k, v in args.items() if k in fn.__code__.co_varnames[:fn.__code__.co_argcount]}))
             except ApiError as e:
                 return JSONResponse({"error": str(e)}, e.status)
-            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError) as e:
+            except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError, cloudflare.CloudflareError, keychain.KeychainError) as e:
                 return JSONResponse({"error": str(e)}, 400)
             except Exception as e:  # a fault in Nook: say what it was, and keep the rest in the log
                 traceback.print_exc()
@@ -708,6 +708,28 @@ def show_full(data):
 @api("/full/restored", "DELETE")
 def dismiss_restored():
     fullbackup.dismiss()
+
+
+# ---------- the connection to Cloudflare ----------
+
+@api("/cloudflare")
+def cloudflare_info():
+    return cloudflare.info()
+
+
+@api("/cloudflare", "PUT")
+def connect_cloudflare(data):
+    return cloudflare.connect(text_field(data, "key", "the key", 500), text_field(data, "zone", "a domain", required=False) or None)
+
+
+@api("/cloudflare/check", "POST")
+def check_cloudflare():
+    return cloudflare.check()
+
+
+@api("/cloudflare", "DELETE")
+def disconnect_cloudflare():
+    cloudflare.disconnect()
 
 
 # ---------- apps ----------

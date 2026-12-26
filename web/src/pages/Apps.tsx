@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AppWindow, Bell, BellOff, Boxes, ChevronRight, Eye, EyeOff, Pencil, Play, Plus, RotateCcw, ScrollText, Square, Trash2 } from 'lucide-react'
+import { AppWindow, Bell, BellOff, Boxes, ChevronRight, Eye, EyeOff, Globe, Pencil, Play, Plus, RotateCcw, ScrollText, Square, Trash2 } from 'lucide-react'
 import { api, type AppFull, get, type Program, q, qs, type Watched, type WatchState } from '../lib/api'
 import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
@@ -66,7 +66,7 @@ export function AppsPage() {
   const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} />)}</ul></Card>
   return (
     <Page>
-      <Head title="Apps"><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
+      <Head title="Apps"><Link className={button('outline')} to="/apps/links"><Globe className="h-3.5 w-3.5" aria-hidden />Public links</Link><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
       <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
         <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-[15px] font-semibold">{head}</b><Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
         <div className="flex flex-wrap gap-2">

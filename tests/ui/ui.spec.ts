@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
 import { AxeBuilder } from '@axe-core/playwright'
 import { expect, shot, test } from './nook'
@@ -642,6 +643,54 @@ test('watching a web address', async ({ page, nook }) => {
   await expect(page.getByRole('button', { name: /^My site/ })).toHaveCount(0)
 })
 
+test('connecting Cloudflare, and what can go wrong @every', async ({ page, nook }) => {
+  const key = 'cfut_' + 'k'.repeat(40), may = { dns: false, key: true }
+  const zone = (id: string, name: string) => ({ id, name, account: { id: 'acc', name: 'My account' } })
+  const cloudflare = createServer((req, res) => {
+    const path = req.url!.split('?')[0], ok = may.key && req.headers.authorization === `Bearer ${key}` && (may.dns || !path.endsWith('/dns_records'))
+    const result = path === '/zones' ? [zone('a', 'example.com'), zone('b', 'another.dev')] : path.endsWith('/organizations') ? { auth_domain: 'me.cloudflareaccess.com' } : path.endsWith('/verify') ? { status: 'active' } : []
+    res.writeHead(ok ? 200 : 403); res.end(JSON.stringify({ success: ok, errors: ok ? [] : [{ code: 1, message: 'no' }], result: ok ? result : null }))
+  })
+  await new Promise<void>((r) => cloudflare.listen(nook.port + 9, '127.0.0.1', r))
+  try {
+    await page.goto('/apps')
+    await page.getByRole('link', { name: 'Public links' }).click()
+    await expect(page).toHaveURL(/\/apps\/links$/)
+    const main = page.getByRole('main'), connect = main.getByRole('button', { name: 'Connect', exact: true }), field = main.getByLabel('Cloudflare key')
+    // Cloudflare's page opens with these filled in
+    const to = new URL((await main.getByRole('link', { name: 'Make a key at Cloudflare' }).getAttribute('href'))!)
+    expect(to.origin + to.pathname).toBe('https://dash.cloudflare.com/profile/api-tokens')
+    expect(JSON.parse(to.searchParams.get('permissionGroupKeys')!)).toEqual([{ key: 'argotunnel', type: 'edit' }, { key: 'access', type: 'edit' }, { key: 'access_acct', type: 'edit' }, { key: 'dns', type: 'edit' }, { key: 'zone', type: 'read' }])
+    await main.getByText('The permissions it needs').click(); await expect(main.getByRole('listitem')).toHaveCount(5)
+    await expect(field).toHaveAttribute('type', 'password')
+    await field.fill('cfut_' + 'x'.repeat(40)); await connect.click()
+    await expect(main.getByRole('alert')).toContainText("doesn't accept this key")
+    await field.fill(key); await connect.click()
+    await expect(main.getByRole('radio')).toHaveCount(2)
+    await connect.click(); await expect(main.getByRole('alert')).toContainText('Choose a domain')
+    await shot(page, 'links-choose')
+    await main.getByText('example.com', { exact: true }).click(); await connect.click()
+    await expect(main.getByRole('alert')).toContainText('missing a permission: Zone: DNS: Edit')
+    may.dns = true; await connect.click()
+    await expect(main.getByRole('heading', { name: 'Connected to example.com' })).toBeVisible()
+    await expect(main).toContainText('me.cloudflareaccess.com'); await expect(field).toHaveCount(0)
+    await expect(main.getByRole('list', { name: 'What the key can see' }).getByText('Nook can see these')).toHaveCount(4)
+    await shot(page, 'links')
+    expect(JSON.stringify(await nook.api('GET', '/cloudflare'))).not.toContain(key)
+    // the key is deleted at Cloudflare
+    may.key = false; await main.getByRole('button', { name: 'Check again' }).click()
+    await expect(main.getByRole('alert')).toContainText("doesn't accept this key"); await expect(field).toBeVisible()
+    await shot(page, 'links-problem')
+    may.key = true; await main.getByRole('button', { name: 'Check again' }).click()
+    await expect(main.getByRole('heading', { name: 'Connected to example.com' })).toBeVisible()
+    // as on another Mac, after a restore
+    rmSync(`${nook.dir}/keychain`); await page.reload()
+    await expect(main).toContainText("isn't in this Mac's Keychain"); await expect(field).toBeVisible()
+    await main.getByRole('button', { name: 'Disconnect' }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
+    await expect(main.getByRole('heading', { name: 'Connect Cloudflare', exact: true })).toBeVisible()
+  } finally { cloudflare.closeAllConnections(); cloudflare.close() }
+})
+
 test('search by keyboard, and the theme @every', async ({ page, nook }) => {
   const { name } = await nook.repo('findme', FILES)
   await page.goto('/')
@@ -668,7 +717,7 @@ test('on a phone', async ({ page, nook }) => {
   await nook.push(dir, { 'c.txt': 'c' }, 'A commit with a message that is much too long to fit on one line of a phone')
   nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'a/rather/long/way/down/to/a/file.txt': 'x\n'.repeat(3) }, 'A change with quite a long description that has to fit', 'side')
   await page.setViewportSize({ width: 375, height: 760 })
-  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/backup', '/new']) {
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/settings`, '/apps', '/apps/links', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible()
     expect(await page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => document.documentElement.scrollWidth > innerWidth && e.getBoundingClientRect().right > innerWidth).slice(0, 5).map((e) => e.outerHTML.slice(0, 200))), `${u} fits`).toEqual([])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} fits`).toBe(true)
@@ -700,7 +749,7 @@ for (const theme of ['light', 'dark']) test(`everyone can use it: contrast, name
   await page.route('**/api/watch', (r) => r.fulfill({ json: WATCH() }))
   const found: string[] = []
   await page.addInitScript((t) => localStorage.setItem('nook-theme', t), theme)
-  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/backup', '/new']) {
+  for (const u of ['/', `/r/${name}`, `/r/${name}/file?path=app.py`, `/r/${name}/commit/${sha}`, `/r/${name}/commits`, `/r/${name}/branches`, `/r/${name}/review?branch=side`, `/r/${name}/pipelines`, `/r/${name}/edit?new=1&pipeline=1`, `/r/${name}/settings`, `/run/${id}`, '/apps', '/apps/links', '/backup', '/new']) {
     await page.goto(u); await expect(page.getByRole('heading').first()).toBeVisible(); await page.waitForTimeout(350)
     if (u === '/apps') await page.getByRole('button', { name: /^Demo/ }).click()
     const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()

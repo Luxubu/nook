@@ -5,6 +5,7 @@ Everything Nook does, in detail. If you're new, start with the [README](../READM
 - [Everyday use](#everyday-use)
 - [Pipelines](#pipelines)
 - [Watching your apps](#watching-your-apps)
+- [Public links](#public-links)
 - [Your folders on this Mac](#your-folders-on-this-mac)
 - [Reviewing and merging branches](#reviewing-and-merging-branches)
 - [GitHub backup](#github-backup)
@@ -132,6 +133,16 @@ apps:
 - **Background programs** are only watched. You are told when one stops, or runs but goes quiet for longer than `within`. Nook looks at the file's time, never at what is in it, and has no buttons for these.
 - **Programs you start** are never "down" and cause no notifications. They run in the folder where you work on the repo, because what they need may be installed there. Starting one needs **Allow app buttons**, and it stops when Nook does.
 
+## Public links
+
+**This isn't finished.** Nook can connect to your Cloudflare account, but it can't share an app yet. Connecting puts nothing online.
+
+On the Apps page, open **Public links**. You need a domain on Cloudflare, and Zero Trust set up in that account. **Make a key at Cloudflare** opens Cloudflare's page for API tokens with the permissions filled in. Choose only the account and the domain you want to use.
+
+Nook asks Cloudflare what the key can see, and only keeps a key that has everything it needs. It can't tell beforehand whether the key may also change those things.
+
+**Disconnect** removes the key from this Mac. Delete it at Cloudflare too if you don't need it any more. After restoring a backup on another Mac, connect again: the key isn't in the backup.
+
 ## Your folders on this Mac
 
 Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. A button opens it in your editor, and the menu next to it copies its path or shows it in Finder.
@@ -192,6 +203,7 @@ Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets
 - Containers can read from Nook but not change it. Treat this as protection against accidents, not against determined hostile code.
 - Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
 - Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).
+- The key to your Cloudflare account is in the Mac's Keychain instead, as “Nook Cloudflare”. That keeps it out of Nook's files and backups, but other programs that run as you may still be able to ask the Keychain for it.
 
 ## Changing Nook itself
 

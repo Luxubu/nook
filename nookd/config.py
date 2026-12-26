@@ -12,6 +12,8 @@ CHECK = float(os.environ.get("NOOK_CHECK", "15"))     # seconds between looks at
 NOTIFY = os.environ.get("NOOK_NOTIFY")               # "off", or a file to write to instead of notifying (for tests)
 OPEN = os.environ.get("NOOK_OPEN")                   # a file to write to instead of opening folders (for tests)
 PROGRAMS = os.environ.get("NOOK_PROGRAMS", "/Applications:~/Applications").split(":")   # where your editors are
+KEYCHAIN = os.environ.get("NOOK_KEYCHAIN")           # a file to use instead of the Mac's Keychain (for tests)
+CLOUDFLARE = os.environ.get("NOOK_CLOUDFLARE", "https://api.cloudflare.com/client/v4")
 TEST = os.environ.get("NOOK_TEST")                   # only see test containers that carry this mark
 STATIC = Path(__file__).resolve().parent.parent / "web" / "dist"   # built by web/build.sh
 

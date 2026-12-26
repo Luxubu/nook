@@ -68,6 +68,11 @@ export interface Full {
   job: { kind: 'backup' | 'restore'; busy: boolean; text: string; done: number; error: string | null; result: BackupResult | null } | null
   restored: { made: number; at: number; aside: string; problems: string[]; kept: string[] } | null
 }
+export interface Cloudflare {
+  connected: boolean; key?: boolean; domain?: string; account?: string; team?: string | null; problem?: string | null; expires?: string | null; checked?: number
+  checks?: { id: string; name: string; ok: boolean; off: boolean; needs: string }[]
+}
+export interface Domain { id: string; name: string; account: string }
 export interface BackupContents {
   token: string; file: string; made: number; mac: string; problems: string[]; empty: boolean
   repos: { name: string; branches: number; tags: number; size: number; here: boolean }[]; databases: { name: string; size: number; databases: string[] }[]; volumes: { app: string; repo: string }[]
@@ -113,6 +118,7 @@ const base = (repo: string) => `/repos/${enc(repo)}`
 export const q = {
   overview: () => queryOptions({ queryKey: ['overview'], queryFn: () => get<Overview>('/overview') }),
   attention: () => queryOptions({ queryKey: ['attention'], queryFn: () => get<{ items: Need[]; ready: boolean }>('/attention') }),
+  cloudflare: () => queryOptions({ queryKey: ['cloudflare'], queryFn: () => get<Cloudflare>('/cloudflare') }),
   status: () => queryOptions({ queryKey: ['status'], queryFn: () => get<{ docker: boolean; free_gb: number; down: number; backup: string | null }>('/status') }),
   repo: (repo: string) => queryOptions({ queryKey: ['repo', repo], queryFn: () => get<Repo>(base(repo)) }),
   tree: (repo: string, sha: string, path: string) => {

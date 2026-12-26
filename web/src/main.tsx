@@ -19,6 +19,7 @@ import { CommitPage, CommitsPage } from './pages/Commits'
 import { BranchesPage, ReviewPage } from './pages/Branches'
 import { PipelinesPage, RunPage, RunsPage } from './pages/Runs'
 import { AppsPage, RepoAppsPage } from './pages/Apps'
+import LinksPage from './pages/Links'
 import BackupPage from './pages/Backup'
 import Settings from './pages/Settings'
 
@@ -40,6 +41,7 @@ const router = createBrowserRouter([{
       { path: '/runs', element: <RunsPage /> },
       { path: '/run/:id', element: <RunPage /> },
       { path: '/apps', element: <AppsPage /> },
+      { path: '/apps/links', element: <LinksPage /> },
       { path: '/backup', element: <BackupPage /> },
       {
         path: '/r/:repo', element: <RepoLayout />, children: [

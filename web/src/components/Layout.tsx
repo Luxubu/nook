@@ -101,6 +101,7 @@ function Crumbs({ part }: { part: string[] }) {
     if (part[2] === 'commit') list.push(['Commits', at(part[1], '/commits')], [part[3]?.slice(0, 7) ?? '', ''])
     else if (part[2]) list.push([NAMES[part[2]] ?? part[2], ''])
   } else if (part[0] === 'run') list.push(['Runs', '/runs'], ['Run', ''])
+  else if (part[0] === 'apps' && part[1] === 'links') list.push(['Apps', '/apps'], ['Public links', ''])
   else list.push([part[0] ? NAMES[part[0]] ?? 'Not found' : 'Repos', ''])
   return (
     <nav aria-label="Where you are" className="flex min-w-0 items-center gap-1 text-[13px]">
