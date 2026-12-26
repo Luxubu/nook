@@ -153,6 +153,8 @@ brew install cloudflared
 
 On the app, click **Share**, choose a name and list the email addresses. It takes a minute or two. Nook then opens the address itself, as a stranger would. If Cloudflare's sign-in page doesn't come up, Nook turns the link off and says why.
 
+<img src="images/share.png" width="420" alt="The Share form: a name for the address, who can open it, and when it turns off">
+
 - **People on the list can do everything in the app that you can**, unless it has its own sign-in.
 - **Send them the address yourself.** Nook and Cloudflare don't write to them until they open it.
 - **They aren't asked for a code every time.** Cloudflare remembers a sign-in for a while, also for your other links and apps that allow the same email. To see what a stranger sees, use a browser that never signed in, with every private window closed first.
