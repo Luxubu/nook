@@ -1,212 +1,102 @@
 # Nook
 
-A small, private place for your git repos on this Mac. It runs your tests and deploys your apps when you push.
+**Push your code, and your Mac tests it, runs it and backs it up.**
 
-## Start
+Nook is a small, private home for your side projects. It keeps your git repos, runs your tests on every push, puts the new version live on your Mac if they pass, and tells you when an app goes down. There's no account and no server to rent.
 
-```bash
-./nook
-```
+![Nook's home page: three projects, each with its tests, its deploy and the address of the running app](docs/images/home.png)
 
-Open http://localhost:4600. The first start installs a few Python packages into `.venv`. Press Ctrl-C to stop.
+## What you get
 
-You need Python 3.11 or newer and git. Docker Desktop is needed for Docker jobs, Docker apps and the example. If it's closed, Nook offers to open it.
+- **Tests and deploys on every push.** The files look like GitHub Actions, and Nook suggests one that fits your project.
+- **No broken versions.** If the tests or the new version's health check fail, the old one stays or comes back.
+- **One page for everything that runs:** the apps Nook deployed, your other Docker apps, and web addresses you want to watch. You get a Mac notification when one goes down.
+- **Branches you can review and merge,** with the changes, the commits and the test results in one place.
+- **Reminders of what's easy to forget,** such as work you haven't pushed or a missing backup.
+- **One encrypted backup** of your repos, secrets, app files and PostgreSQL databases. Your main branches can also be copied to GitHub.
 
-To start Nook at every login, and again if it ever stops:
+![The Apps page: every running app, its address and how much memory it uses](docs/images/apps.png)
 
-```bash
-./nook install
-```
+## Is it for you?
 
-`./nook uninstall` undoes that. Run `./nook install` again after changing Nook's code or moving its folder. Its log is `~/.nook/nook.log`.
+It's a good fit if you work alone, have a few projects, and use a Mac that is on most of the time.
 
-Pipelines, schedules and static or process apps only run while Nook is running. Commits pushed straight to a repo folder while it's closed are picked up at the next start. Docker apps keep running without it.
+It isn't for you if:
 
-Press ⌘K anywhere in Nook to jump to a repo, run or app.
+- **you work in a team.** Nook has no logins and can only be opened on the Mac it runs on.
+- **you want your apps on the internet.** They run on `localhost`. To share one, you need something else as well, such as a Cloudflare Tunnel.
+- **you use Windows or Linux.** Nook is made for macOS.
 
-The home page starts with what needs you: tests that failed, an app that is down, a missing backup, or work you haven't pushed. Each has a button that takes you there. If there is nothing, it says **All good**.
+## Install
 
-Each repo shows how **every** pipeline last went on its main branch, and its dot is red if any of them failed. Runs on other branches, and old commits you run again, don't change it.
+You need [Homebrew](https://brew.sh) and [Docker Desktop](https://www.docker.com/products/docker-desktop/). Docker runs your tests and apps, and Nook offers to open it when it's closed.
 
-## Pipelines
+1. Install Python and git. Nook needs Python 3.11 or newer, and the one that comes with Apple's tools can be older.
 
-Put files in `.nook/workflows/`. The syntax is a small part of GitHub Actions, plus a `deploy:` block. Anything unsupported gives a clear error.
+   ```bash
+   brew install python git
+   ```
 
-```yaml
-name: Test and deploy
-on:
-  push:
-    branches: [main]
-    paths: ["app/**"]        # optional: only when these files change
-  schedule:
-    - cron: "0 3 * * *"      # 3:00 every day, in this Mac's time
-  workflow_dispatch:          # optional: every pipeline has a Run button
+2. Download Nook. Keep the folder, because Nook runs from it.
 
-jobs:
-  test:
-    runs-on: docker           # or mac, once "Allow Mac jobs" is on for the repo
-    container: node:22-slim
-    env:
-      API_TOKEN: ${{ secrets.API_TOKEN }}
-    steps:
-      - run: npm ci
-      - run: npm test
+   ```bash
+   git clone https://github.com/Luxubu/nook.git ~/nook
+   ```
 
-  deploy:
-    needs: test
-    if: nook.branch == 'main'
-    deploy:
-      type: docker
-      port: 3000              # where you open it: http://localhost:3000
-      container-port: 8000    # what the app listens on inside the container
-      health: /health         # must answer below 400, or the old version comes back
-      volumes: ["data:/app/data"]
-```
+3. Start it, now and at every login.
 
-| Deploy type | What it does | Own settings |
-| --- | --- | --- |
-| `docker` | Builds your Dockerfile and runs it | `container-port`, `dockerfile`, `context`, `volumes` |
-| `static` | Serves a folder of web pages | `folder` |
-| `process` | Runs a command on the Mac with `$PORT` set (needs Mac jobs) | `run` |
+   ```bash
+   ~/nook/nook install
+   ```
 
-All types take `name`, `port`, `health`, `health-timeout` (seconds, default 60) and `env`. A job can have `steps:` and `deploy:` together, for example to build a site and publish the result. An app is offline for a moment while versions switch.
+Then open **http://localhost:4600**.
 
-**Jobs:** `name`, `runs-on`, `container`, `needs`, `if`, `env`, `timeout-minutes`, `steps`, `deploy`.
-**Steps:** `name`, `run`, `env`, `working-directory`, `if`, `continue-on-error`, `shell` (sh or bash).
-**Values:** `secrets.NAME`, `env.NAME`, `nook.sha`, `nook.branch`, `nook.repo`, `nook.run`, `nook.event`.
-**Not supported:** marketplace actions, matrix builds, service containers, caches and artifacts between jobs.
+To try it without starting it at login, use `~/nook/nook` in step 3, and press Ctrl-C to stop it.
 
-### Test results
+## Your first five minutes
 
-A run starts with how many tests passed and failed, and the names of those that failed. Nook reads this from the output of cargo, pytest, unittest, Playwright, Vitest, Jest, Mocha, Node, Go (with `-v`) and RSpec. Any other script can print a last line like `27 passed, 1 failed`, and `FAIL name` for each failure. A step with `if: failure()` isn't counted, since it usually repeats what others printed.
+1. Click **Try the example**. Nook makes a small website, tests it and puts it live. The first time, Docker has to download what the test needs.
+2. Open `index.html` in Nook, change the heading and save. The live site updates by itself.
+3. Now remove the `<h1>` line and save. The test fails, and the old site stays up.
 
-## Watching your apps
+## Add your own project
 
-The **Apps** page shows everything that runs: apps Nook deployed, other Docker apps on this Mac (found by themselves, grouped by Compose project), and web addresses you add.
+1. Click **New repo**, choose **An existing repo**, and enter its GitHub address or a folder on your Mac. Nook copies it and doesn't change the original.
+2. Open its **Pipelines** tab and pick a suggestion. Nook knows Node.js, Python, Go and Rust projects, Dockerfiles and plain websites.
+3. Click **Clone** and run the command it shows in Terminal. That gives you a folder that pushes to Nook, and you work there from now on. Nook looks for your folders in `~/workspace`. If yours are somewhere else, change it under **Folder settings**, in the menu below the repo's name.
 
-- Nook looks every 15 seconds, and at web addresses once a minute. A Mac notification comes after two bad looks in a row, and again when the app is back.
-- An app is down if it crashed, keeps restarting, fails its health check, doesn't answer, or answers with a server error. One you stopped yourself is only shown as not running.
-- Watching never changes anything, and database ports are never contacted.
-- Nook warns when less than 20 GB of disk space is free, and again under 10 GB.
-- **Hide**, next to **Not running**, puts away the Docker apps you no longer use. Nothing is deleted, and you can show them again at the bottom of the page.
-- **Edit** gives an app another name, and a link to its own control page if it has one.
-- Nook can't tell you that this Mac itself is asleep, off or offline.
+![A branch that is ready to merge, with its test results and changes](docs/images/branch.png)
 
-### Start, stop and restart
+## Good to know about safety
 
-Docker apps have these buttons in their details. Containers start in the order they depend on each other. **Start** brings back only what was on when the app last ran, so a part you had turned off stays off. Stopping keeps the data, and doesn't cause a notification.
+- **Only your Mac can open Nook,** but any program or person using your Mac can. There is no password.
+- **Secrets are stored unencrypted** in `~/.nook`, in a file only your user account can read.
+- **Tests run in Docker** unless you allow a repo to run commands directly on your Mac. Those can reach all your files, so only allow it for code you trust.
 
-### An app's own buttons
+The guide has [more about safety](docs/guide.md#safety).
 
-Put them in `.nook/apps.yml` on the repo's default branch:
+## Update or remove
 
-```yaml
-apps:
-  verity-demo:                 # a Compose project, a container, or this repo's app in Nook
-    start: ./demo.sh start     # optional, both or neither: used instead of Nook's own
-    stop: ./demo.sh stop
-    buttons:
-      - name: Reset demo
-        confirm: All changes since the last reset are lost.   # optional: asks first
-        run: ./demo.sh reset
-```
-
-Commands run on this Mac in a fresh copy of the repo, for at most 15 minutes, and only when you click. If one fails, its last line is shown. They are off until you turn on **Allow app buttons** in the repo's Settings.
-
-### Programs on this Mac
-
-The same file can list programs that are neither Docker apps nor deployed by Nook:
-
-```yaml
-apps:
-  Night watch:                 # macOS keeps it running, as a login item
-    background: night-watch    # the label macOS knows it by
-    active: ~/Library/Logs/night-watch.log   # optional: a file it keeps writing to…
-    within: 10                 # …at least this often, in minutes
-    folder: tools/watch        # optional: where its code is in this repo
-    about: Tells me when something moves.
-  Simulator:                   # you start it when you need it
-    program: ./start.sh
-    port: 8000                 # optional: where it answers once it is ready
-  My iPhone app:               # opens in Xcode
-    open: ios/MyApp.xcodeproj
-```
-
-- **Background programs** are only watched. You are told when one stops, or runs but goes quiet for longer than `within`. Nook looks at the file's time, never at what is in it, and has no buttons for these.
-- **Programs you start** are never "down" and cause no notifications. They run in the folder where you work on the repo, because what they need may be installed there. Starting one needs **Allow app buttons**, and it stops when Nook does.
-
-## Your folders on this Mac
-
-Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. A button opens it in your editor, and the menu next to it copies its path or shows it in Finder.
-
-- Nook finds it by itself: it looks in `~/workspace` for git folders and reads where their `git push` goes. **Folder settings**, in that menu, changes where it looks, and your editor.
-- It tells you about changes you haven't committed or pushed, and when the folder is behind Nook.
-- It warns about copies of the same project that aren't connected to Nook, such as an old GitHub clone.
-- If there is no folder yet, **Clone** suggests a place next to your others.
-- It only looks. It never pulls, changes or deletes anything there.
-
-## Reviewing and merging branches
-
-Push to a branch other than the default one, and it shows up in the repo's **Branches** tab. Its page lists the commits, every changed file and whether the tests passed.
-
-- **Merge** puts the branch into the default branch. That is the same as a push there: pipelines run, apps deploy if the tests pass, and the GitHub backup follows.
-- If the default branch hasn't moved on, it gets the very same commits. Otherwise Nook adds a merge commit. It never rewrites history.
-- **Test together** adds the default branch's newer commits to your branch and runs its tests, so you know the two work together before you merge.
-- Nook asks first if the tests failed, are still running or never ran.
-- If both branches changed the same lines, the page names the files and gives the commands to sort it out in your own folder.
-- If anyone pushes while you're reading, Nook doesn't merge what you haven't seen.
-
-## GitHub backup
-
-In a repo's **Settings → GitHub backup**, enter the address of a repo that already exists on GitHub. Nook then copies the default branch there after every push.
-
-- It is one way, and never by force. If GitHub has commits that Nook doesn't, Nook leaves them alone and tells you.
-- It uses this Mac's own GitHub sign-in (`gh auth setup-git` or the keychain), so no token is stored in Nook.
-- It asks first if the GitHub repo is public.
-- If GitHub can't be reached, it tries again every 15 minutes, and when Nook starts.
-- Other branches, tags, secrets, runs and app data are not included. The full backup has those.
-
-## Full backup
-
-The **Backup** page saves everything in one encrypted file, in a folder you choose, such as one on an external drive.
-
-- **What's in it:** every repo with all its branches and tags, secrets, settings, runs and logs, the files your deployed apps keep, and the PostgreSQL databases in your Docker containers. A database that is off can't be saved; Nook tells you if one you chose is missing.
-- **What isn't:** work you haven't pushed to Nook, other kinds of databases, and what an app keeps in your browser. Docker images aren't either: after moving to a new Mac, run each app's pipeline once.
-- **The password** can't be reset. Nook keeps a key made from it, so it can back up by itself, but never the password, and always asks for it to restore.
-- **By itself:** every day or week, when the folder can be reached, so also soon after you connect the drive. It reads each new backup back in full before it removes older ones, and tells you if one fails or if a week goes by without one.
-- **Restoring:** one repo (next to the one you have, if there is one), one database, or everything. What was there before is kept: databases as `name_before_<date>` in the same container, and the rest in `~/.nook/before-restore-<date>`. Delete those yourself when you're sure.
-- **On a new Mac:** start Nook, open **Backup → Restore from a file**, and choose **Restore everything**.
-- **Without the web page:** `./nook extract <backup file> <new folder>` writes everything in a backup to a folder, unencrypted.
-
-## Your data
-
-Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets and apps. The Backup page saves all of it.
-
-| Setting | Default |
-| --- | --- |
-| `NOOK_DATA` | `~/.nook` |
-| `NOOK_PORT` | `4600` |
-| `NOOK_PARALLEL` (jobs at once) | `3` |
-| `NOOK_CHECK` (seconds between looks at your apps) | `15` |
-
-## Safety
-
-- There is no login. Nook only listens on this Mac, and blocks requests from other websites. Any program or user account on this Mac can still reach it.
-- Containers can read from Nook but not change it. Treat this as protection against accidents, not against determined hostile code.
-- Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
-- Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).
-
-## Changing Nook itself
-
-The server is Python, in `nookd/`. The interface is React, in `web/`, with verity-light's fonts, icons and colours. It's already built, so you only need this after changing something in `web/`. It builds inside Docker, so Node isn't needed on your Mac:
+To update, get the new version and install it again:
 
 ```bash
-web/build.sh
+git -C ~/nook pull && ~/nook/nook install
 ```
 
-Then reload the page. After changing the server, run `./nook install` again.
+If Nook doesn't start, the reason is in `~/.nook/nook.log`. After moving Nook's folder, run `install` again from its new place.
 
-`.venv/bin/python tests/run.py` tests the server. `tests/ui/run.sh` tests every screen in the engines of Chrome, Safari and Firefox, in a container with its own empty Nook. Nook runs both on every push to its own repo (`.nook/workflows/test.yml`), but that never updates the Nook you are using: a restart would cancel the very run that is testing it.
+To stop Nook, and no longer start it at login:
+
+```bash
+~/nook/nook uninstall
+```
+
+Your repos and settings stay in `~/.nook`. **Deleting that folder deletes your repos too,** so make a backup or push them somewhere else first. Docker apps keep running without Nook: if you don't want them, remove them on the Apps page before you uninstall.
+
+## More
+
+- [The guide](docs/guide.md) has everything in detail: pipelines, app buttons, backups and settings.
+- [Changing Nook itself](docs/guide.md#changing-nook-itself) explains how the code is laid out and tested.
 
 ## Licence
 
