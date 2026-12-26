@@ -6,7 +6,6 @@ import mimetypes
 import os
 import re
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -20,7 +19,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import attention, backup, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, links, monitor, programs, render, results, runner, templates, tunnel, workflow
+from . import attention, backup, callers, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, links, monitor, programs, render, results, runner, templates, tunnel, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
@@ -35,16 +34,6 @@ class ApiError(Exception):
 
 
 # ---------- protection against other websites and containers ----------
-
-def from_docker(port):
-    """True if this connection was opened by Docker Desktop, meaning by a container."""
-    try:
-        out = subprocess.run(["/usr/sbin/lsof", "-nP", f"-iTCP@127.0.0.1:{port}", "-sTCP:ESTABLISHED", "-Fc"],
-                             capture_output=True, timeout=5).stdout.decode()
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return any(line.startswith(("ccom.docke", "cvpnkit")) for line in out.splitlines())
-
 
 class Guard:
     """Nook has no login because only this Mac can reach it. These checks stop web pages open in
@@ -70,8 +59,11 @@ class Guard:
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
                             or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare|links)", scope["path"])):
-            if await run_in_threadpool(from_docker, scope["client"][1]):
+            inside = await run_in_threadpool(callers.from_container, scope["client"][1])
+            if inside:
                 problem = "Containers can't do that in Nook."
+            elif inside is None:
+                problem = "Nook couldn't tell which program asked for this, so it was blocked."
         if problem:
             return await PlainTextResponse(problem + "\n", 403)(scope, receive, send)
 

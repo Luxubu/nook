@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
-from nookd import cloudflare, config, db, keychain, monitor, server
+from nookd import callers, cloudflare, config, db, keychain, monitor, server
 
 KEY = "cfut_" + "a1B2" * 10
 ONE = {"id": "z1", "name": "example.com", "account": {"id": "acc", "name": "Sam's account"}}
@@ -245,10 +245,12 @@ class Connection(unittest.TestCase):
             self.assertFalse(keychain.has("Cloudflare"))
 
     def test_containers_cannot_look(self):
-        with mock.patch.object(server, "from_docker", return_value=True) as asked:
+        with mock.patch.object(callers, "from_container", return_value=True) as asked:
             self.assertEqual(self.status("/api/cloudflare"), 403)
             asked.assert_called_once()
-        with mock.patch.object(server, "from_docker", return_value=False):
+        with mock.patch.object(callers, "from_container", return_value=None):      # better safe than sorry
+            self.assertEqual(self.status("/api/cloudflare"), 403)
+        with mock.patch.object(callers, "from_container", return_value=False):
             self.assertEqual(self.status("/api/cloudflare"), 200)
 
     def status(self, path):

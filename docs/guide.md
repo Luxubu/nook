@@ -238,8 +238,8 @@ Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets
 
 ## Safety
 
-- There is no login. Nook only listens on this Mac, and blocks requests from other websites. Any program or user account on this Mac can still reach it.
-- Containers can read from Nook but not change it. Treat this as protection against accidents, not against determined hostile code.
+- There is no login. Nook only listens on this Mac, and blocks requests from other websites. Any program or user account on this Mac can still open it, but only programs that run as you can change something.
+- Containers can read from Nook but not change it, whichever Docker app runs them. Nook looks at which program opened a connection, and blocks changes when it can't tell. Treat this as protection against accidents, not against determined hostile code.
 - Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
 - Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).
 - The keys to your Cloudflare account and to Nook's tunnel are in the Mac's Keychain instead, as “Nook Cloudflare” and “Nook Cloudflare tunnel”. That keeps them out of Nook's files and backups, but other programs that run as you may still be able to ask the Keychain for them.
