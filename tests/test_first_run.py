@@ -19,6 +19,16 @@ def ask(name):
     return out.status_code, json.loads(out.body)
 
 
+class LeavingHalfway(unittest.TestCase):
+    def test_a_browser_that_leaves_is_no_fault(self):
+        """Nothing is done with half a request, and it isn't an error in Nook's log."""
+        async def gone():
+            return {"type": "http.disconnect"}
+        route = next(r for r in server.ROUTES if "PUT" in r.methods)
+        ask = Request({"type": "http", "method": "PUT", "path": "/", "headers": [], "query_string": b"", "path_params": {}}, gone)
+        self.assertEqual(asyncio.run(route.endpoint(ask)).status_code, 400)
+
+
 class FirstRun(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

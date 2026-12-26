@@ -155,6 +155,7 @@ On the app, click **Share**, choose a name and list the email addresses. It take
 
 - **People on the list can do everything in the app that you can**, unless it has its own sign-in.
 - **Send them the address yourself.** Nook and Cloudflare don't write to them until they open it.
+- **They aren't asked for a code every time.** Cloudflare remembers a sign-in for a while, also for your other links and apps that allow the same email. To see what a stranger sees, use a browser that never signed in, with every private window closed first.
 - **Who can open it** changes the list. If you remove someone, everybody has to sign in again.
 - **The link stays on until you turn it off.** It works while your Mac is awake, Nook is running and the app is started.
 - **Turn off** works at once, even without internet. If Nook can't remove the address and the email check at Cloudflare just then, it says so and you can try again.

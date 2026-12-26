@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
@@ -95,7 +96,10 @@ def api(path, *methods):
         async def handler(request):
             data = {}
             if request.method in ("POST", "PUT", "PATCH"):
-                body = await request.body()
+                try:
+                    body = await request.body()
+                except ClientDisconnect:      # the browser left the page halfway: nobody is waiting for an answer
+                    return Response(status_code=400)
                 try:
                     data = json.loads(body) if body else {}
                 except ValueError:
