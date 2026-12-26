@@ -69,7 +69,7 @@ def main():
     from tests.test_watch import Watch
     names = [f"{c.__module__}.{c.__name__}.{n}" for c in (Server, Watch, Full) for n in unittest.TestLoader().getTestCaseNames(c)]
     names.sort(key=lambda n: "deploy" not in n and "docker" not in n)  # the slow ones first
-    groups = ["tests.test_workflow", "tests.test_gitops", "tests.test_results", "tests.test_databases"] + names
+    groups = ["tests.test_workflow", "tests.test_gitops", "tests.test_results", "tests.test_databases", "tests.test_first_run"] + names
     tidy(len(groups))
     HOME.mkdir(mode=0o700)
     began = time.time()

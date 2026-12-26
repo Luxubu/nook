@@ -7,6 +7,7 @@ import { cn } from '../lib/format'
 import { at } from '../lib/links'
 import { RUN } from './status'
 import { Button, Dialogs, Dot, Notice, Toasts } from './ui'
+import { OpenDocker } from './OpenDocker'
 import { openPalette, usePaletteKey } from './Palette'
 
 export function switchTheme() {
@@ -67,7 +68,7 @@ export default function Layout() {
           ))}
         </div>
         <div className="space-y-2 border-t border-slate-800 p-2 text-xs">
-          {health && !health.docker && <p className="rounded-lg bg-amber-400/15 px-3 py-2 text-amber-200">Docker isn't running. Open Docker Desktop to run Docker jobs.</p>}
+          {health && !health.docker && <div className="space-y-2 rounded-lg bg-amber-400/15 px-3 py-2 text-amber-200"><p>Docker isn't running. Docker jobs and apps need it.</p><OpenDocker className="border-amber-200/40 bg-transparent text-amber-100 hover:bg-amber-400/20 hover:text-white" /></div>}
           {health && health.free_gb < 10 && <p className="rounded-lg bg-amber-400/15 px-3 py-2 text-amber-200">Only {health.free_gb} GB of disk space is left.</p>}
           <button onClick={switchTheme} className={cn(item(false), 'w-full')}><Moon className="h-4 w-4 dark:hidden" aria-hidden /><Sun className="hidden h-4 w-4 dark:block" aria-hidden />Switch theme</button>
         </div>

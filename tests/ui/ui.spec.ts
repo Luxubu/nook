@@ -44,6 +44,41 @@ test('first visit, then a new repo that fills itself when code arrives @every', 
   await expect(page.getByRole('link', { name: 'It arrived' }).first()).toBeVisible()
 })
 
+test('the example waits until Docker is open @every', async ({ page, nook }) => {
+  let docker = false
+  await page.route('**/api/status', (r) => r.fulfill({ json: { docker, free_gb: 50, down: 0, backup: null } }))
+  await page.goto('/new?start=example')
+  const main = page.getByRole('main'), create = page.getByRole('button', { name: 'Create repo' })
+  await expect(main).toContainText("Docker, which isn't running")
+  await expect(create).toBeDisabled()
+  await shot(page, 'example-without-docker')
+  await page.getByText('Nothing', { exact: true }).click() // the others don't need it
+  await expect(create).toBeEnabled()
+  await page.getByText('The example site').click()
+  await main.getByRole('button', { name: 'Open Docker' }).click()
+  await expect(main.getByRole('status')).toContainText('Opening Docker')
+  expect(opened(nook.dir)()).toContain('-a\tDocker\n')
+  docker = true
+  await expect(create).toBeEnabled()
+  await expect(page.getByText(/isn't running/)).toHaveCount(0)
+})
+
+test('Docker that cannot be opened, or closes at the last moment', async ({ page }) => {
+  await page.route('**/api/status', (r) => r.fulfill({ json: { docker: false, free_gb: 50, down: 0, backup: null } }))
+  await page.route('**/api/docker/open', (r) => r.fulfill({ status: 400, json: { error: "Nook couldn't open Docker Desktop." } }))
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await nav.getByRole('button', { name: 'Open Docker' }).click()
+  await expect(page.getByText("Nook couldn't open Docker Desktop.")).toBeVisible()
+  await expect(nav.getByRole('button', { name: 'Open Docker' })).toBeEnabled()
+  await page.unroute('**/api/status')
+  await page.route('**/api/status', (r) => r.fulfill({ json: { docker: true, free_gb: 50, down: 0, backup: null } }))
+  await page.route('**/api/repos', (r) => r.fulfill({ status: 409, json: { error: "The example needs Docker, which isn't running." } }))
+  await page.goto('/new?start=example')
+  await page.getByRole('button', { name: 'Create repo' }).click()
+  await expect(page.getByRole('alert')).toContainText('The example needs Docker')
+})
+
 test('importing: a copy that works and one that does not', async ({ page, nook }) => {
   const { dir } = await nook.repo('source', FILES)
   await page.goto('/new?start=import')

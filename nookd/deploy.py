@@ -48,7 +48,11 @@ def docker(*args, timeout=60):
 
 def port_busy(port):
     for host, fam in (("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)):
-        with socket.socket(fam, socket.SOCK_STREAM) as s:
+        try:
+            s = socket.socket(fam, socket.SOCK_STREAM)
+        except OSError:     # IPv6 can be turned off, and then nothing is listening there
+            continue
+        with s:
             s.settimeout(0.5)
             if s.connect_ex((host, port)) == 0:
                 return True

@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
@@ -108,6 +109,9 @@ def api(path, *methods):
                 return JSONResponse({"error": str(e)}, e.status)
             except (gitops.GitError, workflow.WorkflowError, deploy.DeployError, control.ControlError, fullbackup.BackupError, fullbackup.ArchiveError, fullbackup.DatabaseError) as e:
                 return JSONResponse({"error": str(e)}, 400)
+            except Exception as e:  # a fault in Nook: say what it was, and keep the rest in the log
+                traceback.print_exc()
+                return JSONResponse({"error": f"Something went wrong in Nook: {str(e) or type(e).__name__}"}, 500)
             return out if isinstance(out, Response) else JSONResponse(out if out is not None else {"ok": True})
         ROUTES.append(Route("/api" + path, handler, methods=list(methods) or ["GET"], name=fn.__name__))
         return fn
@@ -179,11 +183,24 @@ def what_needs_you():
 _docker = {"at": 0, "ok": True}
 
 
+def docker_on(now=False):
+    """Whether Docker is running. Asked more often while it isn't, so pages soon see it start."""
+    if now or time.time() - _docker["at"] > (10 if _docker["ok"] else 2):
+        _docker.update(at=time.time(), ok=deploy.docker("version", "-f", "{{.Server.Version}}", timeout=8)[0] == 0)
+    return _docker["ok"]
+
+
+@api("/docker/open", "POST")
+def open_docker():
+    try:
+        folders._run_open(["-a", "Docker"])
+    except folders.FolderError:
+        raise ApiError("Nook couldn't open Docker Desktop. If it isn't installed, get it from docker.com. If you use another Docker app, start that one.")
+
+
 @api("/status")
 def status():
-    if time.time() - _docker["at"] > 10:
-        _docker.update(at=time.time(), ok=deploy.docker("version", "-f", "{{.Server.Version}}", timeout=8)[0] == 0)
-    return {"docker": _docker["ok"], "free_gb": round(shutil.disk_usage(config.DATA).free / 1e9), "down": monitor.down(), "backup": fullbackup.trouble(), "data": str(config.DATA)}
+    return {"docker": docker_on(), "free_gb": round(shutil.disk_usage(config.DATA).free / 1e9), "down": monitor.down(), "backup": fullbackup.trouble(), "data": str(config.DATA)}
 
 
 @api("/repos", "POST")
@@ -195,6 +212,8 @@ def create_repo(data):
     url = gitops.check_import_url(data.get("url")) if start == "import" else None
     if gitops.path(name).exists() or db.one("SELECT id FROM repos WHERE name=?", name):
         raise ApiError(f"You already have a repo called “{name}”.", 409)
+    if start == "example" and not docker_on(now=True):
+        raise ApiError("The example needs Docker, which isn't running. Open Docker, then try again.", 409)
     now = time.time()
     rid = db.ex("INSERT INTO repos(name,description,status,created,updated) VALUES(?,?,?,?,?)", name,
                 text_field(data, "description", "a description", 300, False), "importing" if url else "ready", now, now)

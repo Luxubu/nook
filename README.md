@@ -10,7 +10,7 @@ A small, private place for your git repos on this Mac. It runs your tests and de
 
 Open http://localhost:4600. The first start installs a few Python packages into `.venv`. Press Ctrl-C to stop.
 
-You need Python 3.11 or newer and git. Docker Desktop is needed for Docker jobs and Docker apps.
+You need Python 3.11 or newer and git. Docker Desktop is needed for Docker jobs, Docker apps and the example. If it's closed, Nook offers to open it.
 
 To start Nook at every login, and again if it ever stops:
 
