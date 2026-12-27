@@ -34,6 +34,17 @@ class Parse(unittest.TestCase):
         self.assertTrue(w.matches_paths(w.parse(BASE), []))
         for p in ("!app/a", "/app", "./app"):
             self.bad(BASE.replace("on: push", f"on:\n  push:\n    paths: ['{p}']"), "isn't supported")
+            self.bad(BASE.replace("on: push", f"on:\n  push:\n    paths-ignore: ['{p}']"), "“paths-ignore” isn't supported")
+
+    def test_ignored_paths(self):
+        wf = w.parse(BASE.replace("on: push", "on:\n  push:\n    paths-ignore: ['phone/**', '*.md']"))
+        self.assertFalse(w.matches_paths(wf, ["phone/a"]))
+        self.assertFalse(w.matches_paths(wf, ["phone/a/b.txt", "R.md"]))
+        self.assertTrue(w.matches_paths(wf, ["phone/a", "app/a"]))      # one other file is enough
+        self.assertTrue(w.matches_paths(wf, ["phones/a"]))
+        self.assertTrue(w.matches_paths(wf, []))                        # not known to be only those
+        self.assertTrue(w.matches_paths(wf, None))
+        self.bad(BASE.replace("on: push", "on:\n  push:\n    paths: [a]\n    paths-ignore: [b]"), "can't have both")
 
     def test_clear_errors(self):
         self.bad("", "empty")

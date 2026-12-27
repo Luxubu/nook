@@ -508,6 +508,31 @@ jobs:
         time.sleep(0.5)
         self.assertEqual([r["file"] for r in api("GET", "/runs?repo=picky")["runs"] if r["branch"] == "same"], ["all.yml"])
 
+    def test_not_when_only_ignored_files_change(self):
+        job = "jobs:\n  a: {runs-on: mac, steps: [{run: echo hi}]}\n"
+        d = self.make("ignoring", {".nook/workflows/all.yml": "on: push\n" + job, "phone/a.txt": "1", "b.txt": "1",
+                                   ".nook/workflows/most.yml": "on:\n  push:\n    paths-ignore: ['phone/**']\n" + job})
+
+        def ran():
+            """As in test_only_when_some_files_change."""
+            sha = self.git("rev-parse", "HEAD", cwd=d).stdout.strip()
+
+            def look():
+                files = sorted(r["file"] for r in api("GET", "/runs?repo=ignoring")["runs"] if r["sha"] == sha)
+                return "all.yml" in files and files
+            wait(look, 20, "for the push")
+            time.sleep(0.5)
+            return look()
+        both = ["all.yml", "most.yml"]
+        self.assertEqual(ran(), both)                       # the first push
+        self.push(d, {"phone/a.txt": "2"})
+        self.assertEqual(ran(), ["all.yml"])
+        self.push(d, {"phone/a.txt": "3", "b.txt": "2"})
+        self.assertEqual(ran(), both)
+        self.git("switch", "-qc", "one", cwd=d)             # a new branch: compared with where it started
+        self.push(d, {"phone/a.txt": "4"}, "one")
+        self.assertEqual(ran(), ["all.yml"])
+
     def test_broken_file_is_reported(self):
         self.make("broken", {".nook/workflows/w.yml": "on: push\njobs: {}\n"})
         self.assertIn("at least one job", self.finished("broken", 1)["error"])

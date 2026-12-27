@@ -101,11 +101,15 @@ def _triggers(on, warnings):
     for ev, conf in _map(on, "“on”").items():
         if ev == "push":
             c = _map(conf, "“push”")
-            _only(c, ["branches", "branches-ignore", "paths"], "“push”")
-            out["push"] = {"branches": _list(c.get("branches")), "ignore": _list(c.get("branches-ignore")), "paths": _list(c.get("paths"))}
-            for p in out["push"]["paths"]:
-                if p.startswith(("!", "/", "./")):
-                    raise WorkflowError(f"“{p}” in “paths” isn't supported. Use files inside the repo, such as app/** or '*.md'.")
+            _only(c, ["branches", "branches-ignore", "paths", "paths-ignore"], "“push”")
+            out["push"] = {"branches": _list(c.get("branches")), "ignore": _list(c.get("branches-ignore")),
+                           "paths": _list(c.get("paths")), "paths-ignore": _list(c.get("paths-ignore"))}
+            if out["push"]["paths"] and out["push"]["paths-ignore"]:
+                raise WorkflowError("“push” can't have both “paths” and “paths-ignore”. Keep one of them.")
+            for key in ("paths", "paths-ignore"):
+                for p in out["push"][key]:
+                    if p.startswith(("!", "/", "./")):
+                        raise WorkflowError(f"“{p}” in “{key}” isn't supported. Use files inside the repo, such as app/** or '*.md'.")
         elif ev == "workflow_dispatch":
             if conf:
                 warnings.append("Inputs for manual runs aren't supported, so they are ignored.")
@@ -283,9 +287,14 @@ def _path_pattern(p):
 
 
 def matches_paths(wf, changed):
-    """Whether a push that changed these files should run it. None means that isn't known, so it runs."""
-    pats = [_path_pattern(p) for p in wf["on"]["push"]["paths"]]
-    return not pats or changed is None or any(p.fullmatch(f) for p in pats for f in changed)
+    """Whether a push that changed these files should run it. None means that isn't known, so it runs.
+    As on GitHub, “paths-ignore” leaves out only a push whose every file is in it."""
+    push = wf["on"]["push"]
+    pats = [_path_pattern(p) for p in push["paths"] or push["paths-ignore"]]
+    if not pats or changed is None:
+        return True
+    hits = [any(p.fullmatch(f) for p in pats) for f in changed]
+    return any(hits) if push["paths"] else not hits or not all(hits)
 
 
 def matches_push(wf, branch):
