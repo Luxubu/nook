@@ -4,8 +4,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Smartphone } from 'lucide-react'
 import { api, q, says } from '../lib/api'
 import { useTitle } from '../components/Layout'
-import { Act, ask, Button, Card, CopyLine, field, H2, Head, Loading, Notice, Page, Problem, Row, Sub, toast, When } from '../components/ui'
+import { Act, ask, Button, Card, CopyLine, field, H2, Head, Loading, Notice, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
 
+const GUIDE = 'https://github.com/Luxubu/nook/blob/main/docs/guide.md#a-real-iphone-app'
 const spaced = (code: string) => `${code.slice(0, 4)} ${code.slice(4)}`
 
 export default function PhonePage() {
@@ -26,8 +27,13 @@ export default function PhonePage() {
           : !d.address ? <><p className="text-ink-secondary">Run this once in Terminal. It gives Nook an address that only devices in your Tailscale account can reach.</p><CopyLine text={`tailscale serve --bg ${d.port}`} /></>
           : <ol className="list-decimal space-y-4 pl-5 text-ink-secondary">
               <li>Install Tailscale on your phone and sign in with the same account.</li>
-              <li className="space-y-2"><p>Open this address in Safari. Then tap Share, and Add to Home Screen.</p><CopyLine text={d.address} /></li>
-              <li className="space-y-2"><p>Open Nook from your home screen and enter a code from here.</p>
+              <li className="space-y-3"><p>Choose how to open Nook on your phone.</p>
+                <section aria-labelledby="web" className="space-y-2 rounded-lg border p-4"><h3 id="web" className="font-medium text-ink">Web version</h3>
+                  <p>Open this address in Safari. Tap Share, then Add to Home Screen, and open Nook from there.</p><CopyLine text={d.address} /></section>
+                <section aria-labelledby="app" className="space-y-2 rounded-lg border p-4"><h3 id="app" className="font-medium text-ink">iPhone app</h3>
+                  <p>Open the Nook app and unlock it with Face ID.</p>
+                  <p>Not installed yet? You build it on this Mac with Xcode and an Apple developer account. <Out href={GUIDE}>See how</Out> The guide asks for this line:</p><CopyLine text={`NOOK_ADDRESS = ${new URL(d.address).host}`} /></section></li>
+              <li className="space-y-2"><p>Enter a code from here. The web version and the app each need their own.</p>
                 {live && <p className="font-mono text-3xl font-semibold tracking-wider text-ink" role="status" aria-label="Code">{spaced(code.code)}</p>}
                 {live && <p className="text-[14px] text-ink-muted">It works once, for 10 minutes.</p>}
                 {used && <Notice tone="ok" role="status">Your phone is connected.</Notice>}

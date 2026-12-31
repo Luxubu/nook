@@ -55,6 +55,8 @@ def pair(said, agent):
         _code["code"] = None
     key, now = secrets.token_urlsafe(32), time.time()
     name = next((n for n in ("iPhone", "iPad", "Android") if n in agent), "Browser")
+    if "NookApp" in agent:      # the app in ios/, which is let in apart from Safari on the same phone
+        name += " app"
     db.ex("INSERT INTO phones(name,key,created,seen) VALUES(?,?,?,?)", name, _hash(key), now, now)
     return key
 

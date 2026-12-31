@@ -204,7 +204,7 @@ To turn this off, run `tailscale serve --https=443 off`.
 `ios/` has a small app that shows the same pages, behind Face ID. It asks again after a minute away. You build it yourself, with Xcode and an Apple developer account. With a free account it stops working after 7 days, and with a paid one after about a year. Then install it again.
 
 1. Do the steps above first, up to the address.
-2. Make the file `ios/Local.xcconfig`. Git leaves it out, so your address stays on this Mac:
+2. Make the file `ios/Local.xcconfig`. Git leaves it out, so your address stays on this Mac. The **Phone** page shows the first line, ready to copy:
 
    ```
    NOOK_ADDRESS = your-mac.your-network.ts.net
@@ -213,7 +213,7 @@ To turn this off, run `tailscale serve --https=443 off`.
    ```
 
 3. Open `ios/Nook.xcodeproj` in Xcode, choose your iPhone at the top and press Run.
-4. Enter a code from the **Phone** page. The app is a phone of its own there, next to Safari.
+4. Enter a code from the **Phone** page. The app needs its own code, and is listed there as "iPhone app".
 
 The app only holds Nook's address. What it shows comes from Nook, so you don't have to install it again when Nook changes, only when its address does.
 

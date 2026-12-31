@@ -688,6 +688,11 @@ jobs:
         self.assertEqual(phone["name"], "iPhone")
         api("DELETE", f"/phone/{phone['id']}")
         self.assertEqual(get("/api/overview")[0], 401)
+        # the iPhone app has a name of its own
+        self.assertIn("nook-phone=", pair(api("POST", "/phone/code")["code"], **{"User-Agent": "Mozilla/5.0 (iPhone) NookApp"}))
+        phone = api("GET", "/phone")["phones"][-1]
+        self.assertEqual(phone["name"], "iPhone app")
+        api("DELETE", f"/phone/{phone['id']}")
         self.assertTrue(d.exists())
 
     def test_the_address_for_a_phone(self):
