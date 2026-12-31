@@ -50,7 +50,7 @@ export function Pair() {
   const [code, setCode] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 px-6 py-10">
-      <div className="space-y-3 text-center"><img src="/static/icon.svg" alt="" width="56" height="56" className="mx-auto" /><h1 className="text-xl font-semibold">Connect to Nook</h1><p className="text-ink-muted">On your Mac, open Nook, choose Phone and make a code. For the full screen, add this page to your home screen first and enter the code there.</p></div>
+      <div className="space-y-3 text-center"><img src="/static/icon.svg" alt="" width="56" height="56" className="mx-auto" /><h1 className="text-xl font-semibold">Connect to Nook</h1><p className="text-ink-muted">On your Mac, open Nook, choose Phone and make a code.{!/NookApp/.test(navigator.userAgent) && ' For the full screen, add this page to your home screen first and enter the code there.'}</p></div>
       <form className="space-y-3" onSubmit={async (e) => {
         e.preventDefault(); if (busy) return
         setBusy(true); setError('')

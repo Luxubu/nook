@@ -199,6 +199,24 @@ A phone doesn't get secrets, backups, public links, git access or what your apps
 
 To turn this off, run `tailscale serve --https=443 off`.
 
+### A real iPhone app
+
+`ios/` has a small app that shows the same pages, behind Face ID. It asks again after a minute away. You build it yourself, with Xcode and an Apple developer account. With a free account it stops working after 7 days, and with a paid one after about a year. Then install it again.
+
+1. Do the steps above first, up to the address.
+2. Make the file `ios/Local.xcconfig`. Git leaves it out, so your address stays on this Mac:
+
+   ```
+   NOOK_ADDRESS = your-mac.your-network.ts.net
+   NOOK_TEAM = your team's ID, from developer.apple.com/account
+   NOOK_BUNDLE = a name of your own, such as com.example.nook
+   ```
+
+3. Open `ios/Nook.xcodeproj` in Xcode, choose your iPhone at the top and press Run.
+4. Enter a code from the **Phone** page. The app is a phone of its own there, next to Safari.
+
+The app only holds Nook's address. What it shows comes from Nook, so you don't have to install it again when Nook changes, only when its address does.
+
 ## Your folders on this Mac
 
 Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. A button opens it in your editor, and the menu next to it copies its path or shows it in Finder.

@@ -114,7 +114,7 @@ export function FilePage() {
         <Card>
           <Bar>{f.commit && <Link className="quiet min-w-0 truncate font-medium" to={at(r.name, `/commit/${f.commit.sha}`)}>{f.commit.subject}</Link>}<Sub>{f.commit && <When t={f.commit.time} />}<span>{size(f.size)}</span><Link className="quiet" to={at(r.name, '/commits', { ref: refName, path })}>History</Link><a className="quiet" href={raw} target="_blank" rel="noopener">Raw</a></Sub></Bar>
           {f.kind === 'image' ? picture
-            : f.kind !== 'text' ? <div className="flex flex-col items-center gap-3 px-6 py-12 text-ink-muted"><p>{f.kind === 'large' ? 'This file is too big to show here.' : "This file isn't text, so it can't be shown."}</p><a className={button('outline')} href={raw} download={path.split('/').pop()}>Download</a></div>
+            : f.kind !== 'text' ? <div className="flex flex-col items-center gap-3 px-6 py-12 text-ink-muted"><p>{f.kind === 'large' ? 'This file is too big to show here.' : "This file isn't text, so it can't be shown."}</p>{!PHONE && <a className={button('outline')} href={raw} download={path.split('/').pop()}>Download</a>}</div>
             : f.html && !source ? <Markdown html={f.html} repo={r.name} refName={refName} folder={path.split('/').slice(0, -1).join('/')} />
             : <>{f.image && picture}<Source lines={f.lines!} /></>}
         </Card>

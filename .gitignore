@@ -4,3 +4,8 @@ __pycache__/
 node_modules/
 tests/ui/.deps/
 .claude/settings.local.json
+
+# the iPhone app: your own address and team, and what Xcode keeps for itself
+ios/Local.xcconfig
+ios/build/
+xcuserdata/

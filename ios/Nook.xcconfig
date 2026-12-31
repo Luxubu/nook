@@ -1,0 +1,8 @@
+// Your own values go in Local.xcconfig, which git leaves out. See "A real iPhone app" in docs/guide.md.
+NOOK_ADDRESS =
+NOOK_TEAM =
+NOOK_BUNDLE = local.nook.phone
+#include? "Local.xcconfig"
+
+DEVELOPMENT_TEAM = $(NOOK_TEAM)
+PRODUCT_BUNDLE_IDENTIFIER = $(NOOK_BUNDLE)
