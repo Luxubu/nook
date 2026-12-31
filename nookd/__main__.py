@@ -1,5 +1,6 @@
 import fcntl
 import os
+import socket
 import sys
 
 import uvicorn
@@ -26,8 +27,18 @@ def restart():
     server.should_exit = True
 
 
+def listen(port):
+    try:
+        return socket.create_server((config.HOST, port))
+    except OSError as e:
+        return print(f"Nook can't use port {port}: {e.strerror}", file=sys.stderr)
+
+
 fullbackup.restart = restart
-server.run()
+main, phone = listen(config.PORT), listen(config.PHONE)
+if not main:
+    sys.exit(1)
+server.run([s for s in (main, phone) if s])     # without the phone's port, all but the phone works
 if again:
     lock.close()
     os.execv(sys.executable, [sys.executable, "-m", "nookd"])

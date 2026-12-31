@@ -22,6 +22,8 @@ import { AppsPage, RepoAppsPage } from './pages/Apps'
 import LinksPage from './pages/Links'
 import BackupPage from './pages/Backup'
 import Settings from './pages/Settings'
+import PhonePage, { Pair } from './pages/Phone'
+import { NEW_PHONE, PHONE } from './lib/phone'
 
 const client = new QueryClient({
   defaultOptions: {
@@ -31,30 +33,30 @@ const client = new QueryClient({
 })
 const Broken = () => <Page><Problem error={useRouteError()} /></Page>
 
+// These pages are for changing things, so a phone doesn't have them.
+const onMac = <T,>(...pages: T[]) => (PHONE ? [] : pages)
+
 const router = createBrowserRouter([{
   element: <Layout />,
   children: [{
     errorElement: <Broken />,
     children: [
       { path: '/', element: <Home /> },
-      { path: '/new', element: <NewRepo /> },
       { path: '/runs', element: <RunsPage /> },
       { path: '/run/:id', element: <RunPage /> },
       { path: '/apps', element: <AppsPage /> },
-      { path: '/apps/links', element: <LinksPage /> },
-      { path: '/backup', element: <BackupPage /> },
+      ...onMac({ path: '/new', element: <NewRepo /> }, { path: '/apps/links', element: <LinksPage /> }, { path: '/backup', element: <BackupPage /> }, { path: '/phone', element: <PhonePage /> }),
       {
         path: '/r/:repo', element: <RepoLayout />, children: [
           { index: true, element: <TreePage /> },
           { path: 'file', element: <FilePage /> },
-          { path: 'edit', element: <Edit /> },
           { path: 'commits', element: <CommitsPage /> },
           { path: 'commit/:sha', element: <CommitPage /> },
           { path: 'branches', element: <BranchesPage /> },
           { path: 'review', element: <ReviewPage /> },
           { path: 'pipelines', element: <PipelinesPage /> },
           { path: 'apps', element: <RepoAppsPage /> },
-          { path: 'settings', element: <Settings /> },
+          ...onMac({ path: 'edit', element: <Edit /> }, { path: 'settings', element: <Settings /> }),
         ],
       },
       { path: '*', element: <NotFound /> },
@@ -62,4 +64,4 @@ const router = createBrowserRouter([{
   }],
 }])
 
-createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><QueryClientProvider client={client}>{NEW_PHONE ? <Pair /> : <RouterProvider router={router} />}</QueryClientProvider></StrictMode>)

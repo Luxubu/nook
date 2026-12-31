@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, Archive, Boxes, ChevronRight, FolderGit2, Menu, Plus, Search, X } from 'lucide-react'
+import { Activity, Archive, Boxes, ChevronRight, FolderGit2, Menu, Plus, Search, Smartphone, X } from 'lucide-react'
 import { ahead, ApiError, q } from '../lib/api'
 import { cn } from '../lib/format'
 import { at } from '../lib/links'
+import { PHONE } from '../lib/phone'
 import { setTheme, useTheme, type Theme } from '../lib/theme'
 import { RUN } from './status'
 import { Button, Dialogs, Dot, Notice, Toasts } from './ui'
@@ -54,7 +55,7 @@ export default function Layout() {
 
   const part = here.pathname.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s) } catch { return s } })
   const repo = part[0] === 'r' ? part[1] : undefined, offline = error instanceof ApiError && error.offline
-  const nav = [['/', 'Repos', FolderGit2, !part.length], ['/runs', 'Runs', Activity, part[0] === 'runs' || part[0] === 'run'], ['/apps', 'Apps', Boxes, part[0] === 'apps'], ['/backup', 'Backup', Archive, part[0] === 'backup']] as const
+  const nav = [['/', 'Repos', FolderGit2, !part.length], ['/runs', 'Runs', Activity, part[0] === 'runs' || part[0] === 'run'], ['/apps', 'Apps', Boxes, part[0] === 'apps'], ...(PHONE ? [] : [['/backup', 'Backup', Archive, part[0] === 'backup'], ['/phone', 'Phone', Smartphone, part[0] === 'phone']] as const)] as const
 
   return (
     <div className="min-h-screen lg:pl-56">
@@ -92,7 +93,7 @@ export default function Layout() {
           <Search className="h-3.5 w-3.5" aria-hidden /><span className="hidden flex-1 text-left sm:block">Search</span><kbd className="hidden rounded border bg-surface px-1.5 font-sans text-[12px] sm:block">⌘K</kbd>
         </button>
       </header>
-      {offline && <div className="px-4 pt-4 sm:px-6 lg:px-8"><Notice tone="bad" role="alert">Nook isn't running, so this page may be out of date. Start it with <code className="font-mono">./nook install</code> and it will reconnect.</Notice></div>}
+      {offline && <div className="px-4 pt-4 sm:px-6 lg:px-8"><Notice tone="bad" role="alert">{PHONE ? "Your phone can't reach Nook, so this page may be out of date. Check that your Mac is awake and that Tailscale is on." : <>Nook isn't running, so this page may be out of date. Start it with <code className="font-mono">./nook install</code> and it will reconnect.</>}</Notice></div>}
       <main id="main" tabIndex={-1} className="outline-none focus-visible:ring-0" onClick={(e) => {
         // links inside a README are plain ones: open them without reloading
         const a = (e.target as Element).closest<HTMLAnchorElement>('.md a[href^="/"]')
@@ -104,7 +105,7 @@ export default function Layout() {
   )
 }
 
-const NAMES: Record<string, string> = { runs: 'Runs', run: 'Run', apps: 'Apps', backup: 'Backup', new: 'New repo', commits: 'Commits', commit: 'Commit', pipelines: 'Pipelines', settings: 'Settings', file: 'Code', edit: 'Edit' }
+const NAMES: Record<string, string> = { runs: 'Runs', run: 'Run', apps: 'Apps', backup: 'Backup', phone: 'Phone', new: 'New repo', commits: 'Commits', commit: 'Commit', pipelines: 'Pipelines', settings: 'Settings', file: 'Code', edit: 'Edit' }
 function Crumbs({ part }: { part: string[] }) {
   const list: [string, string][] = []
   if (part[0] === 'r' && part[1]) {

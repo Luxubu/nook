@@ -4,6 +4,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { CheckCircle2, Code2, Copy, FolderGit2, Folders as Copies, FolderSearch, Settings2, TriangleAlert } from 'lucide-react'
 import { api, type LocalFolder, type LocalFolders, q, type Repo } from '../lib/api'
 import { cn, plural } from '../lib/format'
+import { PHONE } from '../lib/phone'
 import { Act, Button, Choice, copy, CopyButton, CopyLine, field, FormSheet, H2, Mono, More, Notice, open, Row, Sheet, toast } from './ui'
 
 const EDITOR: Record<string, string> = { 'Visual Studio Code': 'VS Code' }
@@ -41,7 +42,8 @@ const Where = ({ f }: { f: { path: string; shown: string } }) => <span className
 const PushesElsewhere = ({ f }: { f: LocalFolder }) => f.direct ? null : <span className="font-medium text-warn">{f.to ? `git push goes to ${f.to} here. ` : ''}Use git push {f.remote}</span>
 
 /** One line: the folder to work in, whether it's up to date, and a warning about other copies. The rest is in its menu. */
-export function FolderLine({ repo, className }: { repo: string; className?: string }) {
+export const FolderLine = (p: { repo: string; className?: string }) => (PHONE ? null : <Line {...p} />)
+function Line({ repo, className }: { repo: string; className?: string }) {
   const { data: d } = useQuery({ ...q.folders(repo), refetchInterval: 5000 })
   if (!d) return <div className={cn('h-7', className)} />
   const f = d.folders[0], [text, warn] = f ? news(f) : ['', false], more = d.folders.length - 1, fine = !!f && text === FINE

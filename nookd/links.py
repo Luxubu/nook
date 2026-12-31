@@ -78,7 +78,7 @@ def share(app_id, name, emails, hours=24):
     app = db.one("SELECT a.*, r.name repo FROM apps a JOIN repos r ON r.id=a.repo_id WHERE a.id=?", app_id)
     if not app:
         raise LinkError("That app no longer exists.")
-    if app["port"] == config.PORT:
+    if app["port"] in (config.PORT, config.PHONE):
         raise LinkError("Nook itself can't be shared, because it has no password.")
     name, emails, hours = tidy_name(name), tidy_emails(emails), tidy_hours(hours)
     if app["status"] != "running":

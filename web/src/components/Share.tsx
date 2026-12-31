@@ -5,6 +5,7 @@ import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Clock, Globe, Loader2, Pencil, Power, RefreshCw, X } from 'lucide-react'
 import { api, type AppBrief, type PublicLink, q } from '../lib/api'
 import { cn, plural, within } from '../lib/format'
+import { PHONE } from '../lib/phone'
 import { Act, ask, Badge, Button, button, CopyButton, CopyLine, Dot, Field, field, FormSheet, Notice, open, Out, Sheet, Sub, toast } from './ui'
 
 /** Asked for often while something is happening. */
@@ -25,7 +26,8 @@ function Span({ value, set, hint }: { value: number | null; set: (v: number | nu
   )
 }
 
-export function ShareButton({ a }: { a: AppBrief }) {
+export const ShareButton = (p: { a: AppBrief }) => (PHONE ? null : <Sharer {...p} />)
+function Sharer({ a }: { a: AppBrief }) {
   const { data } = useLinks(), here = data?.links.find((l) => l.app_id === a.id)
   if (!data || (here && (here.state !== 'off' || here.left)) || a.status !== 'running') return null
   return <Button icon={Globe} onClick={() => open((close) => <ShareSheet a={a} before={here} close={() => close()} />, 'max-w-lg')}>Share</Button>
@@ -110,7 +112,8 @@ export function LinkCard({ l, tunnel, named }: { l: PublicLink; tunnel: { connec
   )
 }
 
-export function AppLinkCard({ app }: { app: number }) {
+export const AppLinkCard = (p: { app: number }) => (PHONE ? null : <OwnLink {...p} />)
+function OwnLink({ app }: { app: number }) {
   const { data } = useLinks(), l = data?.links.find((x) => x.app_id === app)
   return l ? <LinkCard l={l} tunnel={data!.tunnel} /> : null
 }

@@ -19,12 +19,12 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import attention, backup, callers, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, links, monitor, programs, render, results, runner, templates, tunnel, workflow
+from . import attention, backup, callers, cloudflare, code, config, control, db, deploy, folders, fullbackup, gitops, keychain, links, monitor, phone, programs, render, results, runner, templates, tunnel, workflow
 
 HOSTS = {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}"}
 ORIGINS = {f"http://{h}" for h in HOSTS}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; font-src 'self'; "
-       "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 class ApiError(Exception):
@@ -45,6 +45,8 @@ class Guard:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        if scope["server"][1] == config.PHONE:
+            return await phone.answer(self.app, scope, receive, self.safe(send))
         h = {k.decode().lower(): v.decode("latin-1") for k, v in scope["headers"]}
         problem = None
         if h.get("host") not in HOSTS:
@@ -58,7 +60,7 @@ class Guard:
                 problem = "This request is missing the X-Nook header."
         # Containers may read (git clone works) but not change anything.
         if not problem and (scope["method"] not in ("GET", "HEAD") and not scope["path"].endswith("/git-upload-pack")
-                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare|links)", scope["path"])):
+                            or b"service=git-receive-pack" in scope["query_string"] or re.fullmatch(r"/api/(watch/log|watch/output|apps/\d+/log|repos/[^/]+/folders|full|attention|cloudflare|links|phone)", scope["path"])):
             inside = await run_in_threadpool(callers.from_container, scope["client"][1])
             if inside:
                 problem = "Containers can't do that in Nook."
@@ -66,7 +68,10 @@ class Guard:
                 problem = "Nook couldn't tell which program asked for this, so it was blocked."
         if problem:
             return await PlainTextResponse(problem + "\n", 403)(scope, receive, send)
+        await self.app(scope, receive, self.safe(send))
 
+    @staticmethod
+    def safe(send):
         async def send2(msg):
             if msg["type"] == "http.response.start":
                 have = {k.lower() for k, _ in msg["headers"]}
@@ -75,7 +80,7 @@ class Guard:
                     if k not in have:
                         msg["headers"].append((k, v))
             await send(msg)
-        await self.app(scope, receive, send2)
+        return send2
 
 
 # ---------- helpers ----------
@@ -903,6 +908,23 @@ def delete_site(id):
     db.ex("DELETE FROM sites WHERE id=?", id)
     db.ex("DELETE FROM watch WHERE key=?", f"site:{id}")
     monitor.check_soon()
+
+
+# ---------- your phone ----------
+
+@api("/phone")
+def phones():
+    return phone.info()
+
+
+@api("/phone/code", "POST")
+def phone_code():
+    return phone.new_code()
+
+
+@api("/phone/{id:int}", "DELETE")
+def forget_phone(id):
+    phone.forget(id)
 
 
 # ---------- git over HTTP ----------

@@ -6,6 +6,7 @@ Everything Nook does, in detail. If you're new, start with the [README](../READM
 - [Pipelines](#pipelines)
 - [Watching your apps](#watching-your-apps)
 - [Public links](#public-links)
+- [On your phone](#on-your-phone)
 - [Your folders on this Mac](#your-folders-on-this-mac)
 - [Reviewing and merging branches](#reviewing-and-merging-branches)
 - [GitHub backup](#github-backup)
@@ -183,6 +184,21 @@ One tunnel named `nook-` and some letters, and for each link a DNS record and an
 
 Turn off your links before you disconnect or remove Nook, or their leftovers stay at Cloudflare. **Disconnect** removes the key from this Mac. Delete it at Cloudflare too if you don't need it any more. After restoring a backup on another Mac, connect again: the key isn't in the backup.
 
+## On your phone
+
+You can look at your repos, runs and apps on your phone. It only reads: a phone can't change, start or delete anything. It needs [Tailscale](https://tailscale.com), which connects your own devices without going on the public internet.
+
+1. Install Tailscale on this Mac and on your phone, and sign in with the same account.
+2. Open **Phone** in Nook, and run the command it shows. You only do this once.
+3. Open the address it shows in Safari on your phone. Tap Share, then **Add to Home Screen**.
+4. Open Nook from your home screen. Click **Make a code** on your Mac and enter it on your phone. The code works once, for 10 minutes.
+
+Your Mac has to be awake. The first secure address puts your Mac's Tailscale name in a public list of certificates. That doesn't let anyone in.
+
+A phone doesn't get secrets, backups, public links, git access or what your apps print. It does see your code and the output of your runs. If you lose it, click **Remove** on the Phone page, and remove it from Tailscale too.
+
+To turn this off, run `tailscale serve --https=443 off`.
+
 ## Your folders on this Mac
 
 Each repo's page, and an app's details on the Apps page, show the folder to work in, such as `~/workspace/nook/my-app`. A button opens it in your editor, and the menu next to it copies its path or shows it in Finder.
@@ -240,6 +256,7 @@ Everything is in `~/.nook`: repos (ordinary bare git repos), runs, logs, secrets
 ## Safety
 
 - There is no login. Nook only listens on this Mac, and blocks requests from other websites. Any program or user account on this Mac can still open it, but only programs that run as you can change something.
+- [A phone](#on-your-phone) comes in through a port of its own, 4604, which only listens on this Mac and is reached through Tailscale. Nook answers a fixed list of questions there, and only to phones you let in with a code. It keeps a fingerprint of each phone's key, not the key.
 - Containers can read from Nook but not change it, whichever Docker app runs them. Nook looks at which program opened a connection, and blocks changes when it can't tell. Treat this as protection against accidents, not against determined hostile code.
 - Mac jobs run as you, with access to all your files. They are off for every repo until you allow them.
 - Secrets are stored unencrypted in `~/.nook/nook.db`, which only your user account can read. They are replaced with `***` in logs, unless a command changes how they look (for example, by encoding them).

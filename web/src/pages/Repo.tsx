@@ -6,17 +6,20 @@ import { Copy } from 'lucide-react'
 import { ahead, api, enc, q, type Repo } from '../lib/api'
 import { at } from '../lib/links'
 import { cn } from '../lib/format'
+import { PHONE } from '../lib/phone'
 import { FolderLine, showClone } from '../components/Folder'
 import { Act, Button, Card, Loading, Notice, Page, Problem } from '../components/ui'
 
 export const useRepo = () => useOutletContext<Repo>()
+
+const TABS = ([['', 'Code'], ['commits', 'Commits'], ['branches', 'Branches'], ['pipelines', 'Pipelines'], ['apps', 'Apps'], ['settings', 'Settings']] as const).filter(([k]) => !PHONE || k !== 'settings')
 
 export default function RepoLayout() {
   const name = useParams().repo!, client = useQueryClient(), go = useNavigate(), page = useLocation()
   const { data: r, error } = useQuery({ ...q.repo(name), refetchInterval: 2500 })
   const ready = r?.status === 'ready' && !r.empty
   // The other tabs are a click away, so have them ready.
-  useEffect(() => { if (ready) for (const p of ['', '/commits', '/branches', '/pipelines', '/apps', '/settings']) ahead(client, at(name, p)).catch(() => {}) }, [ready, name, client])
+  useEffect(() => { if (ready) for (const [k] of TABS) ahead(client, at(name, k && '/' + k)).catch(() => {}) }, [ready, name, client])
   if (!r) return <Page>{error ? <Problem error={error} /> : <Loading />}</Page>
   if (r.status === 'importing') return <Page className="max-w-2xl"><Card className="space-y-4 p-8 text-center"><h1 className="text-lg font-semibold">Importing {r.name}</h1><p className="text-ink-muted">Copying the full history. Large repos can take a few minutes, and you can leave this page.</p><div className="h-1.5 overflow-hidden rounded-full bg-surface-muted"><div className="h-full w-1/3 animate-slide rounded-full bg-brand-500" /></div></Card></Page>
   if (r.status === 'failed') return (
@@ -31,11 +34,11 @@ export default function RepoLayout() {
         <div className="mx-auto max-w-6xl px-4 pt-5 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0"><h1 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{r.name}</h1>{r.description && <p className="mt-0.5 text-ink-muted">{r.description}</p>}</div>
-            {!r.empty && <Button icon={Copy} onClick={() => showClone(r)}>Clone</Button>}
+            {!r.empty && !PHONE && <Button icon={Copy} onClick={() => showClone(r)}>Clone</Button>}
           </div>
           {!r.empty && <FolderLine repo={r.name} className="mt-2" />}
           <nav aria-label={r.name} className="-mb-px mt-3 flex gap-1 overflow-x-auto">
-            {([['', 'Code'], ['commits', 'Commits'], ['branches', 'Branches'], ['pipelines', 'Pipelines'], ['apps', 'Apps'], ['settings', 'Settings']] as const).map(([k, t]) => (
+            {TABS.map(([k, t]) => (
               <Link key={k} to={at(name, k && '/' + k)} aria-current={k === tab ? 'page' : undefined} className={cn('border-b-2 px-3 py-2 text-[14px] font-medium transition-colors duration-100 focus-visible:ring-inset', k === tab ? 'border-brand-500 text-ink' : 'border-transparent text-ink-muted hover:border-border-strong hover:text-ink')}>{t}</Link>
             ))}
           </nav>

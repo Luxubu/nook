@@ -60,7 +60,7 @@ def port_busy(port):
 
 
 def free_port(start=3000):
-    used = {a["port"] for a in db.q("SELECT port FROM apps")} | {config.PORT}
+    used = {a["port"] for a in db.q("SELECT port FROM apps")} | {config.PORT, config.PHONE}
     return next(p for p in range(start, 65000) if p not in used and not port_busy(p))
 
 
@@ -77,7 +77,7 @@ def app_log(app_id):
 def deploy(run, repo, spec, workspace, log, cancel, deadline):
     name = spec["name"] or repo["name"]
     port = spec["port"]
-    if port == config.PORT:
+    if port in (config.PORT, config.PHONE):
         raise DeployError(f"Port {port} is used by Nook itself. Choose another one.")
     if spec["type"] == "process" and not repo["allow_mac"]:
         raise DeployError(MAC_OFF)

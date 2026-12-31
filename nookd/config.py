@@ -6,6 +6,7 @@ from pathlib import Path
 
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("NOOK_PORT", "4600"))
+PHONE = PORT + 4        # where Tailscale brings your phone (see phone.py)
 DATA = Path(os.environ.get("NOOK_DATA", "~/.nook")).expanduser().resolve()
 PARALLEL_JOBS = int(os.environ.get("NOOK_PARALLEL", "3"))
 CHECK = float(os.environ.get("NOOK_CHECK", "15"))     # seconds between looks at your apps
@@ -38,6 +39,7 @@ os.environ["PATH"] = ":".join([p for p in _path if p] + [p for p in _extra if p 
 
 GIT = shutil.which("git") or "git"
 DOCKER = shutil.which("docker") or "docker"
+TAILSCALE = os.environ.get("NOOK_TAILSCALE") or shutil.which("tailscale") or shutil.which("/Applications/Tailscale.app/Contents/MacOS/Tailscale")   # another one for tests
 
 
 def ensure_dirs():

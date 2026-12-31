@@ -46,6 +46,9 @@
   .md blockquote { @apply border-l-4 border-border-strong pl-4 text-ink-secondary; } .md hr { @apply my-6 border-t; }
 }
 
+/* a phone only reads, so it has no links to the pages for changing things (see lib/phone.ts) */
+[data-phone] :is(a[href^="/new"], a[href^="/backup"], a[href^="/apps/links"], a[href*="/edit?"], a[href$="/settings"], a[href*="/settings#"]):not([href="/r/settings"]) { display: none }
+
 /* colours in run output. Outside the layers above, which drop class names made up while running */
 .t-k { color: #94a3b8 } .t-r { color: #fca5a5 } .t-g { color: #86efac } .t-y { color: #fcd34d } .t-b { color: #a5b4fc } .t-m { color: #d8b4fe } .t-c { color: #67e8f9 } .t-bold { font-weight: 600 }
 

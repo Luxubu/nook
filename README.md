@@ -24,7 +24,7 @@ It's a good fit if you work alone, have a few projects, and use a Mac that is on
 
 It isn't for you if:
 
-- **you work in a team.** Nook has no logins and can only be opened on the Mac it runs on.
+- **you work in a team.** Nook has no logins and can only be used on the Mac it runs on. You can [look at it on your own phone](docs/guide.md#on-your-phone).
 - **you want a public website.** Apps run on `localhost`. You can [show one to people you choose](#show-an-app-to-someone), but not to everyone, and only while your Mac is awake.
 - **you use Windows or Linux.** Nook is made for macOS.
 
@@ -87,7 +87,7 @@ Cloudflare asks visitors for their email and sends them a code before they see a
 
 ## Good to know about safety
 
-- **Only your Mac can open Nook,** but any program or person using your Mac can. There is no password.
+- **Only your Mac can open Nook,** and phones you let in, which can only read. But any program or person using your Mac can. There is no password.
 - **Secrets are stored unencrypted** in `~/.nook`, in a file only your user account can read.
 - **People you share an app with can do everything in it that you can,** unless it has its own sign-in. The link leads only to that app, not to Nook or your other apps.
 - **Tests run in Docker** unless you allow a repo to run commands directly on your Mac. Those can reach all your files, so only allow it for code you trust.

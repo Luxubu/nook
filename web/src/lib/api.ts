@@ -1,5 +1,6 @@
 // Everything that is asked of Nook's server.
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
+import { PHONE } from './phone'
 
 export type RunStatus = 'queued' | 'running' | 'success' | 'failed' | 'cancelled' | 'skipped'
 export interface JobBrief { id: number; key: string; name: string; status: RunStatus; started: number | null; finished: number | null }
@@ -79,6 +80,7 @@ export interface PublicLink {
   trouble: string | null; since: number | null; last: { from: number; to: number; why: string } | null // last: when it last couldn't be opened
 }
 export interface PublicLinks { tunnel: { program: boolean; connected: boolean; error: string | null }; links: PublicLink[] }
+export interface Phones { port: number; tailscale: boolean; address: string | null; public: boolean; phones: { id: number; name: string; created: number; seen: number }[] }
 export interface Domain { id: string; name: string; account: string }
 export interface BackupContents {
   token: string; file: string; made: number; mac: string; problems: string[]; empty: boolean
@@ -99,8 +101,9 @@ export async function api<T = unknown>(method: string, path: string, data?: unkn
       body: data ? JSON.stringify(data) : undefined,
     })
   } catch {
-    throw new ApiError("Nook isn't running. Start it again with ./nook install, and this page will reconnect.")
+    throw new ApiError(PHONE ? "Your phone can't reach Nook. Check that your Mac is awake and that Tailscale is on." : "Nook isn't running. Start it again with ./nook install, and this page will reconnect.")
   }
+  if (PHONE && res.status === 401) location.reload() // removed on the Mac: ask for a code again
   const out = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(out?.error || "That didn't work. Try again.", res.status)
   if (out === null) throw new ApiError("Nook's answer was cut off. Try again.") // it stopped halfway through
@@ -156,6 +159,7 @@ export const q = {
   runs: (repo: string, page: string) => queryOptions({ queryKey: ['runs', repo, page], queryFn: () => get<Paged & { runs: Run[] }>(`/runs${qs({ repo, page })}`) }),
   run: (id: string) => queryOptions({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/runs/${enc(id)}`) }),
   apps: (repo: string) => queryOptions({ queryKey: ['apps', repo], queryFn: () => get<{ apps: AppFull[] }>(`/apps${qs({ repo })}`) }),
+  phone: () => queryOptions({ queryKey: ['phone'], queryFn: () => get<Phones>('/phone') }),
   full: () => queryOptions({ queryKey: ['full'], queryFn: () => get<Full>('/full') }),
   watch: () => queryOptions({ queryKey: ['watch'], queryFn: async () => Object.assign({ programs: [] as Program[] }, await get<Watch>('/watch')) }),
 }
@@ -174,10 +178,11 @@ export async function ahead(client: QueryClient, href: string) {
   if (part[0] === 'runs') return now(q.runs('', at.get('page') ?? ''))
   if (part[0] === 'run' && part[1]) return now(q.run(part[1]))
   if (part[0] === 'backup') return now(q.full())
+  if (part[0] === 'phone') return now(q.phone())
   if (part[0] === 'apps') return Promise.all([now(q.watch()), now(q.apps(''))])
   if (part[0] !== 'r' || !part[1]) return
   const repo = part[1]
-  now(q.folders(repo)) // not waited for: the page can do without it
+  if (!PHONE) now(q.folders(repo)) // not waited for: the page can do without it
   await now(q.repo(repo))
   const r = client.getQueryData(q.repo(repo).queryKey)
   if (!r || r.status !== 'ready' || r.empty) return

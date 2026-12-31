@@ -6,6 +6,7 @@ import { AppWindow, Bell, BellOff, Boxes, ChevronRight, Eye, EyeOff, Globe, Penc
 import { api, type AppFull, get, type Program, q, qs, type Watched, type WatchState } from '../lib/api'
 import { at } from '../lib/links'
 import { bare, cn, memory } from '../lib/format'
+import { PHONE } from '../lib/phone'
 import { useTitle } from '../components/Layout'
 import { AppLinkCard, ShareButton } from '../components/Share'
 import { OpenDocker } from '../components/OpenDocker'
@@ -53,7 +54,7 @@ export function RepoAppsPage() {
   useTitle(`Apps · ${r.name}`)
   if (!data) return error ? <Problem error={error} /> : <Loading />
   return data.apps.length ? <div className="space-y-4">{data.apps.map((a) => <AppCard key={a.id} a={a} />)}</div>
-    : <Empty title="Nothing deployed yet" icon={Boxes}><p>Add a “deploy:” block to a pipeline, and the app runs here on this Mac.</p><Link className={button('primary')} to={at(r.name, '/pipelines')}>Go to pipelines</Link></Empty>
+    : <Empty title="Nothing deployed yet" icon={Boxes}>{!PHONE && <><p>Add a “deploy:” block to a pipeline, and the app runs here on this Mac.</p><Link className={button('primary')} to={at(r.name, '/pipelines')}>Go to pipelines</Link></>}</Empty>
 }
 
 // ---------- everything ----------
@@ -70,7 +71,7 @@ export function AppsPage() {
   const list = (items: Watched[]) => <Card><ul>{items.map((i) => <WatchRow key={i.key} i={i} app={apps?.apps.find((a) => `app:${a.id}` === i.key)} waits={waits(i)} />)}</ul></Card>
   return (
     <Page>
-      <Head title="Apps"><Link className={button('outline')} to="/apps/links"><Globe className="h-3.5 w-3.5" aria-hidden />Public links</Link><Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button></Head>
+      <Head title="Apps"><Link className={button('outline')} to="/apps/links"><Globe className="h-3.5 w-3.5" aria-hidden />Public links</Link>{!PHONE && <Button icon={Plus} onClick={() => open((close) => <AddSite close={close} client={client} />)}>Watch a web address</Button>}</Head>
       <Card className="flex flex-wrap items-center justify-between gap-4 px-5 py-4" role="status">
         <div className="flex items-center gap-3"><Dot tone={!d.ready ? 'idle' : bad ? 'bad' : 'ok'} className="h-2.5 w-2.5" /><div><b className="text-base font-semibold">{head}</b>{noDocker && !down.length && <p className="text-ink-secondary">Your Docker apps are off until you open it.</p>}<Sub><span>{on.length} running</span>{d.disk && <span className={d.disk.low ? 'font-medium text-bad' : ''}>{d.disk.free_gb} GB of disk space free ({d.disk.used_pct}% full)</span>}</Sub></div></div>
         <div className="flex flex-wrap items-center gap-2">
@@ -113,7 +114,7 @@ function WatchRow({ i, app, waits }: { i: Watched; app?: AppFull; waits?: boolea
             <Sub><span>{KIND[i.kind]}</span>{i.repo && i.repo !== i.name && <span>{i.repo}</span>}{parts.length > 1 && <span>{parts.length} containers</span>}{i.state === 'up' && i.mem && <span>{memory(i.mem)} memory</span>}{i.kind === 'background' && i.seen && <span>active <When t={i.seen} /></span>}{i.state === 'up' && i.ms != null && <span>answered in {i.ms} ms</span>}{i.hidden && <span>Hidden</span>}</Sub>
             {i.state === 'down' && i.note && <span className="block text-[14px] text-bad">{i.note}</span>}</span>
         </button>
-        <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
+        <span className="relative z-10 flex flex-wrap gap-x-4 gap-y-1 text-[14px] empty:hidden max-sm:order-last max-sm:basis-full max-sm:pl-7">{links.map(([u, t]) => <Out key={u + t} href={u}>{t}</Out>)}</span>
         {i.busy ? <Badge tone="run"><Dot tone="run" pulse className="h-1.5 w-1.5" />{i.busy.replace('…', '')}</Badge> : <Badge tone={WATCH[i.state][1]}><Dot tone={WATCH[i.state][1]} pulse={i.state === 'updating'} className="h-1.5 w-1.5" />{waits ? 'Off' : WATCH[i.state][0]}</Badge>}
       </div>
       {on && <div className="space-y-4 border-t bg-surface-subtle px-4 py-4 sm:pl-11">
@@ -126,7 +127,7 @@ function WatchRow({ i, app, waits }: { i: Watched; app?: AppFull; waits?: boolea
         {i.kind === 'nook' ? app && <AppCard a={app} flat /> : i.kind === 'docker' && <ul className="overflow-hidden rounded-lg border bg-surface">{parts.map((c) => <Row key={c.container} className="px-3 py-2"><Dot tone={WATCH[c.state][1]} /><div className="min-w-0 flex-1"><span className="font-medium">{c.name}</span><Sub><span>{WATCH[c.state][0]}</span>{c.container !== c.name && <Mono>{c.container}</Mono>}</Sub></div><Act small look="ghost" icon={ScrollText} aria-label={`Logs of ${c.name}`} act={async () => { showLog(c.container, (await get<{ text: string }>(`/watch/log${qs({ key: i.key, container: c.container })}`)).text) }}>Logs</Act></Row>)}</ul>}
         <div className="flex flex-wrap gap-2">
           <Act small look="ghost" icon={i.alert ? Bell : BellOff} act={() => set({ alert: !i.alert })}>{i.alert ? 'Notifications on' : 'Notifications off'}</Act>
-          <Button small look="ghost" icon={Pencil} onClick={() => open((close) => <EditWatch i={i} close={close} save={set} />)}>Edit</Button>
+          {!PHONE && <Button small look="ghost" icon={Pencil} onClick={() => open((close) => <EditWatch i={i} close={close} save={set} />)}>Edit</Button>}
           {i.kind === 'site' && <Act small look="ghost" icon={Trash2} act={async () => { if (await ask({ title: `Stop watching ${i.name}?`, text: "Nook no longer checks this address. The site itself isn't touched.", yes: 'Stop watching' })) { await api('DELETE', `/watch/sites/${i.key.slice(5)}`); toast('No longer watched'); await refresh(client) } }}>Stop watching</Act>}
           {i.kind === 'docker' && <Act small look="ghost" icon={i.hidden ? Eye : EyeOff} act={async () => { await set({ hidden: !i.hidden }); if (!i.hidden) toast('Hidden. You can show it again at the bottom of the page.') }}>{i.hidden ? 'Show again' : 'Hide'}</Act>}
         </div>

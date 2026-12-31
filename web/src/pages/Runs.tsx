@@ -5,6 +5,7 @@ import { Activity, ChevronRight, GitBranch, Play, Plus, RotateCcw, Square, Workf
 import { api, enc, type Job, type Pipeline, q, type RunFull, type Step, type Tests } from '../lib/api'
 import { at } from '../lib/links'
 import { cn } from '../lib/format'
+import { PHONE } from '../lib/phone'
 import { useTitle } from '../components/Layout'
 import { EVENT, Graph, Mark, over, RunBadge, RunRow, Sha, StepLog, Took } from '../components/status'
 import { Act, button, Card, Empty, H2, Head, Loading, Mono, Notice, Out, Page, Problem, Row, Sub, toast, When } from '../components/ui'
@@ -29,14 +30,14 @@ export function PipelinesPage() {
           <Card><ul>{w.items.map((i) => (
             <Row key={i.file} className="items-start">
               <Workflow className="mt-0.5 h-4 w-4 flex-shrink-0 text-ink-muted" aria-hidden />
-              <div className="min-w-0 flex-1 space-y-1"><Link className="quiet font-medium" to={at(r.name, '/edit', { path: `.nook/workflows/${i.file}`, ref: w.branch })}>{i.name}</Link>
+              <div className="min-w-0 flex-1 space-y-1"><Link className="quiet font-medium" to={at(r.name, PHONE ? '/file' : '/edit', { path: `.nook/workflows/${i.file}`, ref: w.branch })}>{i.name}</Link>
                 {i.error ? <p className="text-[14px] text-bad">{i.error}</p> : <Sub><span>{describe(i.on)}</span><span>{i.jobs.join(' → ')}</span></Sub>}
                 {i.mac && !r.allow_mac && <Notice>This pipeline runs commands directly on your Mac, and that's off for this repo. <Link className="underline" to={at(r.name, '/settings')}>Change it in Settings</Link></Notice>}</div>
               {!i.error && <Act look="primary" icon={Play} aria-label={`Run ${i.name}`} act={async () => go(`/run/${(await api<{ id: number }>('POST', `/repos/${enc(r.name)}/run`, { file: i.file, branch: w.branch })).id}`)}>Run</Act>}
             </Row>
           ))}</ul></Card>
         </div>
-      ) : <Empty title="Test and deploy on every push" icon={Workflow}><p>A pipeline is a small file in your repo that says what to run. Start from one that fits your project.</p>{r.empty ? <p className="text-[14px]">Push some code first, so Nook can suggest one.</p> : <Link className={button('primary')} to={make}>Set up a pipeline</Link>}</Empty>}
+      ) : PHONE ? <Empty title="No pipelines yet" icon={Workflow}><p>You can set one up on your Mac.</p></Empty> : <Empty title="Test and deploy on every push" icon={Workflow}><p>A pipeline is a small file in your repo that says what to run. Start from one that fits your project.</p>{r.empty ? <p className="text-[14px]">Push some code first, so Nook can suggest one.</p> : <Link className={button('primary')} to={make}>Set up a pipeline</Link>}</Empty>}
       {d && d.runs.length > 0 && <div className="space-y-3"><H2>Runs</H2><Card><ul>{d.runs.map((x) => <RunRow key={x.id} r={x} repo={false} />)}</ul></Card><Pager d={d} /></div>}
     </>
   )

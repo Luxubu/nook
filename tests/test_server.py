@@ -24,7 +24,7 @@ HAS_DOCKER = shutil.which("docker") and subprocess.run(["docker", "info"], captu
 def quiet(tmp):
     """Look often, and write notifications to a file instead of showing them."""
     return {"NOOK_CHECK": "1", "NOOK_NOTIFY": str(tmp / "notes"), "NOOK_TEST": str(PORT),
-            "NOOK_OPEN": str(tmp / "opened"), "NOOK_PROGRAMS": str(tmp / "programs")}
+            "NOOK_OPEN": str(tmp / "opened"), "NOOK_PROGRAMS": str(tmp / "programs"), "NOOK_TAILSCALE": str(tmp / "tailscale")}
 
 
 def http(method, url, data=None, headers=None):
@@ -619,6 +619,90 @@ jobs:
                   {"Host": "evil.example"}, {"X-Nook": "0"}):
             self.assertEqual(http("POST", URL + "/api/repos", {"name": "evil"}, h)[0], 403, h)
         self.assertEqual(http("GET", URL + "/api/overview", headers={"Host": f"evil.example:{PORT}"})[0], 403)
+
+    def test_a_phone_only_reads(self):
+        at, home = f"http://localhost:{PORT + 4}", {"Host": "mac.tail1.ts.net"}
+        d = self.make("onphone", {".nook/workflows/w.yml": "on: push\njobs:\n  a:\n    runs-on: mac\n    steps:\n      - run: echo hi\n"})
+        run = self.finished("onphone", 1)
+        step = api("GET", f"/runs/{run['id']}")["jobs"][0]["steps"][0]["id"]
+        api("PUT", "/repos/onphone/secrets", {"name": "KEY", "value": "v"})
+
+        def ask(path, method="GET", data=None, **more):
+            return http(method, at + path, data, {**home, **more})
+        # before it is let in: its own page, and nothing else
+        self.assertIn('data-phone="new"', ask("/")[1])
+        self.assertEqual(ask("/static/icon.png", "HEAD")[0], 200)
+        for path in ("/api/overview", "/api/repos/onphone/file?path=x"):
+            self.assertEqual(ask(path)[0], 401, path)
+        self.assertEqual(ask("/api/overview", Cookie="nook-phone=guess")[0], 401)
+        self.assertEqual(ask("/api/phone/pair", "POST", {"code": ""})[0], 400)       # no code was made
+
+        def pair(code, **more):
+            req = urllib.request.Request(at + "/api/phone/pair", json.dumps({"code": code}).encode(), {"X-Nook": "1", "User-Agent": "Mozilla/5.0 (iPhone)", **home, **more})
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.headers["Set-Cookie"]
+            except urllib.error.HTTPError as e:
+                return e.code
+        # wrong guesses end a code, and a good one works once
+        code = api("POST", "/phone/code")["code"]
+        wrong = f"{(int(code) + 1) % 10 ** 8:08d}"
+        self.assertEqual([pair(wrong) for _ in range(5)] + [pair(code)], [400] * 6)
+        code = api("POST", "/phone/code")["code"]
+        self.assertEqual(pair(code, **{"X-Nook": "0"}), 403)
+        self.assertEqual(pair("1" * 5000), 400)
+        cookie = pair(f"{code[:4]} {code[4:]}")
+        for want in ("HttpOnly", "Secure", "SameSite=lax"):
+            self.assertIn(want, cookie)
+        self.assertEqual(pair(code), 400)
+        key = cookie.split(";")[0]
+        self.assertNotIn(key.split("=")[1], json.dumps(api("GET", "/phone")))
+
+        def get(path, method="GET", data=None, **more):
+            return ask(path, method, data, Cookie=key, **more)
+        self.assertIn('data-phone="yes"', get("/r/onphone")[1])
+        for path in ("overview", "attention", "status", "watch", "apps", "runs", f"runs/{run['id']}", f"steps/{step}/log", f"steps/{step}/log.txt", "repos/onphone",
+                     *(f"repos/onphone/{p}" for p in ("tree", "file?path=.nook/workflows/w.yml", "raw?path=.nook/workflows/w.yml", "commits", "commit/HEAD", "branches", "pipelines"))):
+            self.assertEqual(get("/api/" + path)[0], 200, path)
+        # everything else is refused, whatever the phone says about itself
+        for more in ({}, {"Host": f"localhost:{PORT}"}, {"Host": f"localhost:{PORT + 4}", "X-Forwarded-Host": f"localhost:{PORT}", "X-Forwarded-For": "127.0.0.1"}):
+            for path in ("repos/onphone/secrets", "repos/onphone/backup", "repos/onphone/folders", "repos/onphone/buttons", "full", "cloudflare", "links", "phone", "watch/log?key=a&container=b",
+                         "watch/output?key=a", "apps/1/log", "repos/onphone/tree/../secrets", "repos/onphone%2Fsecrets", "nothing"):
+                self.assertEqual(get("/api/" + path, **more)[0], 403, (path, more))
+            for method, path in (("POST", "repos"), ("DELETE", "repos/onphone"), ("PATCH", "repos/onphone"), ("POST", f"runs/{run['id']}/rerun"), ("POST", "phone/code"), ("DELETE", "phone/1"), ("POST", "overview")):
+                self.assertEqual(get("/api/" + path, method, {}, **more)[0], 403, (method, path, more))
+            for path in ("info/refs?service=git-upload-pack", "info/refs?service=git-receive-pack", "HEAD"):      # git gets the page, not the repo
+                self.assertIn("data-phone", get("/onphone.git/" + path, **more)[1])
+            self.assertEqual(get("/onphone.git/git-upload-pack", "POST", {}, **more)[0], 403)
+        self.assertEqual(get("/api/overview", Host="evil.example")[0], 403)
+        self.assertEqual(get("/api/overview", **{"Tailscale-Funnel-Request": "?1"})[0], 403)
+        # what the phone has means nothing at the Mac's own address, and the other way round
+        self.assertEqual(http("GET", URL + "/api/overview", headers=home)[0], 403)
+        self.assertNotIn("data-phone", http("GET", URL + "/")[1])
+        # it stays connected when Nook restarts, until it is removed
+        self.p.send_signal(signal.SIGTERM)
+        self.p.wait(30)
+        type(self).launch()
+        self.assertEqual(get("/api/overview")[0], 200)
+        phone = api("GET", "/phone")["phones"][-1]
+        self.assertEqual(phone["name"], "iPhone")
+        api("DELETE", f"/phone/{phone['id']}")
+        self.assertEqual(get("/api/overview")[0], 401)
+        self.assertTrue(d.exists())
+
+    def test_the_address_for_a_phone(self):
+        def tailscale(serve, state="Running"):
+            f = self.tmp / "tailscale"
+            f.write_text(f"#!/bin/bash\n[ $1 = serve ] && echo '{json.dumps(serve)}' || echo '{json.dumps({'BackendState': state})}'\n")
+            f.chmod(0o755)
+            got = api("GET", "/phone")
+            return got["tailscale"], got["address"], got["public"]
+        site = lambda port: {"Web": {"mac.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}}}
+        self.assertEqual(tailscale({}), (True, None, False))
+        self.assertEqual(tailscale(site(PORT + 4)), (True, "https://mac.tail1.ts.net", False))
+        self.assertEqual(tailscale(site(PORT)), (True, None, False))         # that one isn't for phones
+        self.assertEqual(tailscale({**site(PORT + 4), "AllowFunnel": {"mac.tail1.ts.net:443": True}}), (True, "https://mac.tail1.ts.net", True))
+        self.assertEqual(tailscale({}, "Stopped"), (False, None, False))
 
     @unittest.skipUnless(HAS_DOCKER, "Docker isn't running")
     def test_docker_job_and_deploy(self):

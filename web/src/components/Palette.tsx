@@ -2,10 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AppWindow, Activity, Archive, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitBranch, GitCommitHorizontal, Moon, Plus, Search, Settings, Workflow, type LucideIcon } from 'lucide-react'
+import { AppWindow, Activity, Archive, Boxes, CornerDownLeft, ExternalLink, FolderGit2, GitBranch, GitCommitHorizontal, Moon, Plus, Search, Settings, Smartphone, Workflow, type LucideIcon } from 'lucide-react'
 import { q } from '../lib/api'
 import { bare, cn } from '../lib/format'
 import { at } from '../lib/links'
+import { PHONE } from '../lib/phone'
 import { RUN, WATCH } from './status'
 import { anyOpen, open } from './ui'
 import { setTheme } from '../lib/theme'
@@ -32,14 +33,14 @@ function Palette({ go, close }: { go: NavigateFunction; close: () => void }) {
     for (const r of data?.repos ?? []) for (const [page, name, icon] of [['/commits', 'Commits', GitCommitHorizontal], ['/branches', 'Branches', GitBranch], ['/pipelines', 'Pipelines', Workflow], ['/settings', 'Settings', Settings]] as const) out.push({ id: r.id + page, group: 'In your repos', label: `${r.name} ${name}`, icon, go: at(r.name, page), more: true })
     for (const w of watch?.items ?? []) {
       if (w.hidden) continue
-      const url = w.url ?? (w.state === 'up' && w.ports?.[0] ? `http://localhost:${w.ports[0]}` : null)
+      const url = w.url ?? (!PHONE && w.state === 'up' && w.ports?.[0] ? `http://localhost:${w.ports[0]}` : null)
       out.push({ id: w.key, group: 'Apps', label: w.name, note: url ? `Open ${bare(url)}` : WATCH[w.state][0], icon: url ? ExternalLink : Boxes, go: url ? () => window.open(url, '_blank', 'noopener') : '/apps', more: w.state === 'stopped' })
     }
     for (const p of watch?.programs ?? []) out.push({ id: p.key, group: 'Apps', label: p.name, note: p.state === 'stopped' ? 'Open when needed' : 'Running', icon: AppWindow, go: '/apps' })
     for (const r of data?.runs ?? []) out.push({ id: 'u' + r.id, group: 'Recent runs', label: r.message, note: `${r.repo} #${r.number}, ${RUN[r.status][0].toLowerCase()}`, icon: Activity, go: `/run/${r.id}` })
     out.push({ id: 'p1', group: 'Go to', label: 'Repos', icon: FolderGit2, go: '/' }, { id: 'p2', group: 'Go to', label: 'Runs', icon: Activity, go: '/runs' }, { id: 'p3', group: 'Go to', label: 'Apps', icon: Boxes, go: '/apps' }, { id: 'p6', group: 'Go to', label: 'Backup', icon: Archive, go: '/backup' },
       { id: 'p4', group: 'Go to', label: 'New repo', icon: Plus, go: '/new' }, ...([['auto', 'Automatic theme'], ['light', 'Light theme'], ['dark', 'Dark theme']] as const).map(([t, label]) => ({ id: 'theme-' + t, group: 'Theme', label, icon: Moon, go: () => setTheme(t), more: true })))
-    return out
+    return PHONE ? out.filter((e) => typeof e.go !== 'string' || !/^\/(new|backup)$|^\/r\/[^/]+\/settings$/.test(e.go)) : out.concat({ id: 'p7', group: 'Go to', label: 'Phone', icon: Smartphone, go: '/phone' })
   }, [data, watch])
   const words = text.toLowerCase().split(/\s+/).filter(Boolean)
   const hits = all.filter((e) => (words.length ? words.every((w) => `${e.label} ${e.note ?? ''}`.toLowerCase().includes(w)) : !e.more)).slice(0, 40)

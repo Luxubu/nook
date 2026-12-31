@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, FlaskConical, GitBranch, GitCommitHorizontal, GitMerge, Trash2, TriangleAlert } from 'lucide-react'
 import { api, type BranchInfo, enc, q, qs, type Repo, type Review } from '../lib/api'
 import { at } from '../lib/links'
+import { PHONE } from '../lib/phone'
 import { cn, plural } from '../lib/format'
 import { useTitle } from '../components/Layout'
 import { Mark, RunRow, Sha } from '../components/status'
@@ -93,6 +94,7 @@ function Merge({ r, d }: { r: Repo; d: Review }) {
     : d.tests === 'failed' ? ["The tests didn't pass on this branch", 'bad'] as const
     : d.tests === 'running' ? ['The tests are still running', 'run'] as const
     : [d.expected || d.together ? "This branch hasn't been tested" : 'Ready to merge. No pipeline tests this branch.', 'idle'] as const
+  if (PHONE) return <Panel tone={tone} icon={tone === 'bad' ? TriangleAlert : GitMerge} title={title}>You can merge it on your Mac.</Panel>
   const after = d.starts.length ? `Merging runs ${list(d.starts)} on ${d.into}${d.deploys.length ? `, which updates ${list(d.deploys)} if everything passes` : ''}.` : ''
   const merge = async () => {
     if (d.tests !== 'success' && (d.tests || d.expected || d.together)) {
@@ -127,15 +129,15 @@ function Panel({ tone, icon: Icon, title, children }: { tone: keyof typeof EDGE;
   return <Card aria-label="Merge" className={cn('space-y-3 p-5', EDGE[tone])}><h3 className="flex items-center gap-2 font-semibold"><Icon className={cn('h-4 w-4 flex-shrink-0', INK[tone])} aria-hidden />{title}</h3><div className="space-y-3 text-ink-secondary">{children}</div></Card>
 }
 function Conflicts({ r, d }: { r: Repo; d: Review }) {
-  const { data } = useQuery(q.folders(r.name)), here = data?.folders[0], remote = sh(here?.remote ?? 'origin')
+  const { data } = useQuery({ ...q.folders(r.name), enabled: !PHONE }), here = data?.folders[0], remote = sh(here?.remote ?? 'origin')
   return (
     <Panel tone="warn" icon={TriangleAlert} title={`This branch and ${d.into} changed the same lines`}>
-      <p>Choose what to keep in {plural(d.conflicts.length, 'file')}, then push. This page updates by itself.</p>
+      <p>{PHONE ? 'You can sort this out on your Mac:' : `Choose what to keep in ${plural(d.conflicts.length, 'file')}, then push. This page updates by itself.`}</p>
       <ul className="space-y-1">{d.conflicts.map((f) => <li key={f}><Mono className="[overflow-wrap:anywhere]">{f}</Mono></li>)}</ul>
-      <p>{here ? <>In <Mono>{here.shown}</Mono>:</> : 'In your copy of the repo:'}</p>
+      {!PHONE && <><p>{here ? <>In <Mono>{here.shown}</Mono>:</> : 'In your copy of the repo:'}</p>
       <div className="space-y-2"><CopyLine text={`git fetch ${remote} && git switch ${sh(d.branch)} && git merge ${remote}/${sh(d.into)}`} /></div>
       <p>Edit those files, then:</p>
-      <div className="space-y-2"><CopyLine text={`git commit -a --no-edit && git push ${remote} ${sh(d.branch)}`} /></div>
+      <div className="space-y-2"><CopyLine text={`git commit -a --no-edit && git push ${remote} ${sh(d.branch)}`} /></div></>}
     </Panel>
   )
 }

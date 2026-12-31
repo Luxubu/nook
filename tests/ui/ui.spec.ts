@@ -883,6 +883,73 @@ test('on a phone', async ({ page, nook }) => {
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
 })
 
+test('connecting a phone, which then only reads', async ({ page, nook, browser }) => {
+  const wf = JOB('echo "from the phone test"')
+  const { name, dir } = await nook.repo('pocket', { ...FILES, [FLOW]: wf }, { mac: true })
+  nook.git(dir, 'switch', '-qc', 'side'); await nook.push(dir, { 'b.txt': 'b' }, 'Something on the side', 'side')
+  await expect.poll(async () => (await nook.api('GET', `/runs?repo=${name}`)).runs.filter((r: { status: string }) => r.status === 'success').length, { timeout: 30_000 }).toBe(2)
+  const run = (await nook.api('GET', `/runs?repo=${name}`)).runs[0].id, at = `http://localhost:${nook.port + 4}`
+  // on the Mac: what to do depends on how far Tailscale is
+  const tailscale = (serve: object, state = 'Running') => writeFileSync(`${nook.dir}/tailscale`, `#!/bin/sh\n[ "$1" = serve ] && echo '${JSON.stringify(serve)}' || echo '{"BackendState":"${state}"}'\n`, { mode: 0o755 })
+  await page.goto('/phone')
+  await expect(page.getByText('Install it on this Mac')).toBeVisible()
+  tailscale({})
+  await expect(page.getByText(`tailscale serve --bg ${nook.port + 4}`)).toBeVisible()
+  tailscale({ Web: { 'mac.tail1.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${nook.port + 4}` } } } } })
+  await expect(page.getByText('https://mac.tail1.ts.net')).toBeVisible()
+  await page.getByRole('button', { name: 'Make a code' }).click()
+  const code = await page.getByRole('status', { name: 'Code' }).innerText()
+  await shot(page, 'phone-on-mac')
+
+  // on the phone
+  const context = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, colorScheme: 'dark', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }), phone = await context.newPage()
+  const bad: string[] = []
+  phone.on('pageerror', (e) => bad.push(String(e)))
+  phone.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/pair')) bad.push(`${r.status()} ${r.url()}`) })
+  phone.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) bad.push(m.text()) })
+  await phone.goto(at)
+  await expect(phone.getByRole('heading', { name: 'Connect to Nook' })).toBeVisible()
+  await shot(phone, 'phone-pair')
+  await phone.getByLabel('Code').fill('1'); await phone.getByRole('button', { name: 'Connect' }).click()
+  await expect(phone.getByRole('alert')).toContainText("didn't work")
+  await phone.getByLabel('Code').fill(code); await phone.getByRole('button', { name: 'Connect' }).click()
+  await expect(phone.getByRole('heading', { name: 'Repos', exact: true })).toBeVisible()
+  await expect(page.getByText('Your phone is connected.')).toBeVisible()
+
+  // apps in each state, as Nook would describe them
+  const now = Date.now() / 1000, app = (key: string, name: string, kind: string, more: object) => ({ key, name, original: name, kind, repo: null, about: null, note: null, state: 'up', since: now - 9000, seen: null, alert: true, hidden: false, url: null, link: null, ports: [], parts: [], buttons: [], locked: [], busy: null, result: null, mem: 178e6, cpu: 1, ms: null, ...more })
+  await phone.route('**/api/watch', (r) => r.fulfill({ json: { ready: true, docker: true, alerts: true, disk: { free_gb: 85, used_pct: 83, low: false }, events: [], programs: [], items: [
+    app('app:1', 'a-shop-with-a-long-name', 'nook', { ports: [8090] }), app('docker:db', 'The shop database', 'docker', { ports: [8091], parts: [{ container: 'db-1', name: 'db', state: 'up' }], buttons: [{ repo: name, sha: 'x', name: 'Empty it', confirm: null }] }), app('site:1', 'example.com', 'site', { url: 'https://example.com', state: 'down', note: 'No answer' })] } }))
+  await phone.route('**/api/apps', (r) => r.fulfill({ json: { apps: [{ id: 1, name: 'a-shop-with-a-long-name', type: 'docker', port: 8090, status: 'running', desired: 'running', note: null, updated: now, release_id: 2, repo: name, number: 2, sha: 'a'.repeat(40), message: 'Second', branch: 'main', released: now, run_id: run,
+    releases: [2, 1].map((n) => ({ id: n, run_id: run, number: n, sha: 'a'.repeat(40), message: `Version ${n}`, status: 'ready', error: null, created: now })) }] } }))
+
+  const allowed = /^(Open the menu|Search.*|Say it|More|Show \d+ hidden|Not running.*)$/ // the only buttons there are, next to rows that open
+  for (const [u, shown] of [['/', name], ['/runs', 'Something on the side'], [`/run/${run}`, 'Say it'], ['/apps', 'example.com is down'], [`/r/${name}`, 'See the guide'], [`/r/${name}/file?path=app.py`, 'def hello'], [`/r/${name}/commits`, 'First commit'],
+    [`/r/${name}/branches`, 'side'], [`/r/${name}/review?branch=side`, 'You can merge it on your Mac.'], [`/r/${name}/pipelines`, 'Runs on every push'], [`/r/${name}/apps`, 'Nothing deployed yet']] as const) {
+    await phone.goto(at + u)
+    await expect(phone.getByRole('main')).toContainText(shown)
+    if (u === '/apps') { await shot(phone, 'phone-apps-closed'); for (const n of [/a-shop/, /shop database/, /example.com/]) await phone.getByRole('button', { name: n }).click(); await expect(phone.getByText('Version 1')).toBeVisible() }
+    await shot(phone, 'phone-' + (u.replace(name, 'repo').replace(/\W+/g, '-').replace(/^-|-$/g, '') || 'home'))
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} fits`).toBe(true)
+    const buttons = await phone.getByRole('button').evaluateAll((all) => all.filter((b) => !b.hasAttribute('aria-expanded') && !b.hasAttribute('aria-pressed')).map((b) => (b.getAttribute('aria-label') ?? b.textContent ?? '').trim()))
+    expect(buttons.filter((b) => !allowed.test(b)), `${u} only reads`).toEqual([])
+    const links = await phone.locator('a:visible').evaluateAll((all) => all.map((a) => a.getAttribute('href')!))
+    expect(links.filter((l) => /^\/(new|backup|phone|apps\/links)|\/edit\?|\/settings(#|$)|localhost/.test(l)), `${u} links`).toEqual([])
+  }
+  await phone.goto(`${at}/run/${run}`)
+  await phone.getByRole('button', { name: 'Say it' }).click()
+  await expect(phone.getByRole('log')).toContainText('from the phone test')
+  for (const u of ['/new', '/backup', '/phone', '/apps/links', `/r/${name}/settings`]) { await phone.goto(at + u); await expect(phone.getByRole('heading', { name: 'There is no page at this address' })).toBeVisible() }
+  expect(bad).toEqual([])
+
+  // removed on the Mac: the phone has to ask again
+  await phone.goto(at)
+  await page.getByRole('button', { name: 'Remove iPhone' }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(phone.getByRole('heading', { name: 'Connect to Nook' })).toBeVisible()
+  await context.close()
+})
+
 test('when Nook stops and starts again', async ({ page, nook }) => {
   test.info().annotations.push({ type: 'errors-expected' })
   const { name } = await nook.repo('off', FILES)

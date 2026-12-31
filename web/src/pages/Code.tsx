@@ -4,10 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { File, Folder, GitBranch, GitMerge, Link2, Pencil, Plus, Trash2, UploadCloud } from 'lucide-react'
 import { api, enc, q, qs, type Repo, shaOf } from '../lib/api'
 import { at, fixLinks } from '../lib/links'
+import { PHONE } from '../lib/phone'
 import { cn, plural, size } from '../lib/format'
 import { useTitle } from '../components/Layout'
 import { Track } from '../components/status'
-import { Act, ask, button, Card, CopyLine, Loading, Problem, Sub, toast, When } from '../components/ui'
+import { Act, ask, button, Card, CopyLine, Empty, Loading, Problem, Sub, toast, When } from '../components/ui'
 import { useRepo } from './Repo'
 
 export function RefPicker({ r, page, path }: { r: Repo; page: string; path?: string }) {
@@ -35,6 +36,7 @@ function Markdown({ html, repo, refName, folder }: { html: string; repo: string;
 }
 
 function Push({ r }: { r: Repo }) {
+  if (PHONE) return <Empty title="No code yet" icon={UploadCloud}><p>It appears here when you push some.</p></Empty>
   return (
     <Card className="mx-auto max-w-2xl space-y-4 p-8">
       <h2 className="flex items-center gap-2 text-base font-semibold"><UploadCloud className="h-5 w-5 text-run" aria-hidden />Push your code here</h2>

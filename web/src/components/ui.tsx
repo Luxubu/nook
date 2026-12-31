@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useId, useRef, useState, useSyncExternalStore } 
 import { Check, Copy, Ellipsis, ExternalLink, Loader2, X, type LucideIcon } from 'lucide-react'
 import { says } from '../lib/api'
 import { ago, cn } from '../lib/format'
+import { PHONE } from '../lib/phone'
 
 // ---------- small shared state ----------
 export function store<T>(value: T) {
@@ -32,8 +33,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ look = 'outl
 Button.displayName = 'Button'
 export { button }
 
-/** A button that does something on the server: busy while it works, and says so if it fails. */
-export function Act({ act, icon: Icon, children, ...p }: Omit<ButtonProps, 'onClick'> & { act: () => Promise<unknown> }) {
+/** A button that does something on the server: busy while it works, and says so if it fails. A phone only reads, so it has none. */
+export const Act = (p: ActProps) => (PHONE ? null : <Doer {...p} />)
+type ActProps = Omit<ButtonProps, 'onClick'> & { act: () => Promise<unknown> }
+function Doer({ act, icon: Icon, children, ...p }: ActProps) {
   const [busy, setBusy] = useState(false)
   const here = useRef(true)
   useEffect(() => { here.current = true; return () => { here.current = false } }, [])
@@ -184,7 +187,8 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(false), 1600); return () => clearTimeout(t) }, [done])
   return <Button small look="ghost" icon={done ? Check : Copy} onClick={() => navigator.clipboard.writeText(text).then(() => setDone(true), () => toast("Your browser didn't allow copying.", true))}><span aria-live="polite">{done ? 'Copied' : label}</span></Button>
 }
-export const Out = ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => <a href={href} target="_blank" rel="noopener" className={cn('link inline-flex items-center gap-1 font-medium', className)}>{children}<ExternalLink className="h-3 w-3" aria-hidden /></a>
+/** A link to another site. This Mac's own addresses mean something else on a phone, so there they are only text. */
+export const Out = ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => PHONE && /^https?:\/\/(localhost|127\.0\.0\.1)\b/.test(href) ? <span className={className}>{children}</span> : <a href={href} target="_blank" rel="noopener" className={cn('link inline-flex items-center gap-1 font-medium', className)}>{children}<ExternalLink className="h-3 w-3" aria-hidden /></a>
 
 // ---------- messages ----------
 const toasts = store<{ id: number; text: string; bad: boolean }[]>([])
